@@ -1,0 +1,311 @@
+<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Chalkboard tutor</title>
+<link href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#0d1015;--ink:#e8ecf1;--accent:#ff7a33;--panel:color-mix(in srgb,var(--bg),var(--ink) 4%);--line:color-mix(in srgb,var(--bg),var(--ink) 15%);--chat:430px}
+*{box-sizing:border-box}[hidden]{display:none!important}
+body{margin:0;height:100vh;display:flex;flex-direction:column;background:var(--bg);color:var(--ink);font:14.5px/1.55 Inter,system-ui,sans-serif}
+button,textarea{font:inherit;color:inherit}button{cursor:pointer;background:none;border:1px solid var(--line);border-radius:8px;padding:6px 12px}
+button:hover{border-color:var(--accent)}input[type=color]{width:26px;height:26px;border:0;padding:0;background:none}
+header{display:flex;align-items:center;gap:8px;height:52px;padding:0 16px;background:var(--panel);border-bottom:1px solid var(--line)}
+header b{margin-right:auto;font-size:15px}header b::before{content:"◆ ";color:var(--accent)}
+main{flex:1;min-height:0;display:grid;grid-template-columns:var(--chat) 6px 1fr}
+aside{display:flex;flex-direction:column;min-height:0;background:var(--panel)}#divider{cursor:col-resize;background:var(--line)}#divider:hover{background:var(--accent)}
+#board{flex:1;overflow-y:auto;padding:20px;display:flex;flex-direction:column;gap:12px}
+#board p{margin:0;align-self:flex-start;max-width:94%;background:var(--bg);border:1px solid var(--line);border-radius:14px 14px 14px 3px;padding:10px 14px;white-space:pre-wrap;overflow-wrap:anywhere}
+#board p.me{align-self:flex-end;background:var(--ink);color:var(--bg);border-radius:14px 14px 3px 14px}
+#board p.step{background:none;border:0;padding:0 4px;font:12.5px ui-monospace,monospace;opacity:.65}#board p.err{border-color:#d9534f;color:#ff8a80}
+#board p button{margin:8px 0 0;border-radius:99px;text-align:left}
+#hello{margin:auto 0}#hello h2{margin:0 0 4px;font-size:22px}#starters{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:14px}#starters button{text-align:left;padding:12px}
+.composer{padding:10px 14px 14px;border-top:1px solid var(--line)}#chips{display:flex;gap:6px;overflow-x:auto;margin-bottom:8px}#chips button{flex:none;border-radius:99px;padding:4px 11px;font-size:13px}
+#status{font-size:12.5px;opacity:.7;margin-bottom:6px}
+.box{display:flex;align-items:flex-end;gap:6px;border:1px solid var(--line);border-radius:12px;padding:8px}.box:focus-within{border-color:var(--accent)}
+textarea{flex:1;border:0;outline:0;resize:none;background:none;padding:5px}#send{background:var(--accent);border-color:var(--accent);color:var(--bg);font-weight:600}
+.toggles{display:flex;gap:14px;margin-top:8px;font-size:12.5px;opacity:.75}
+section{position:relative;min-width:0;background:var(--bg) radial-gradient(color-mix(in srgb,var(--ink),transparent 91%) 1px,transparent 1px) 0 0/24px 24px}
+iframe{position:absolute;left:0;top:52px;width:100%;height:calc(100% - 52px);border:0}
+.glass{position:absolute;top:10px;display:flex;gap:4px;padding:4px;border:1px solid var(--line);border-radius:12px;background:var(--panel);z-index:2}
+#vers{left:10px;max-width:50%;overflow-x:auto}#vers:empty{display:none}#vers .on{background:var(--accent);color:var(--bg)}.tools{right:10px}
+#empty{position:absolute;inset:0;z-index:1}#intro{display:block;width:100%;height:100%}
+.busy section::after{content:"";position:absolute;top:0;left:0;height:3px;width:40%;background:var(--accent);animation:slide 1.2s ease-in-out infinite}
+@keyframes slide{from{left:0;width:0}50%{width:40%}to{left:100%;width:0}}
+.drawing section::before{content:"Drawing your diagram…";position:absolute;left:50%;bottom:12px;transform:translateX(-50%);white-space:nowrap;background:var(--panel);border:1px solid var(--accent);border-radius:99px;padding:4px 14px;z-index:3;font-size:13px}
+@media(max-width:860px){   /* one straight column: diagram on top, working underneath */
+  body{height:100dvh}header{height:40px;padding:0 6px;gap:4px;white-space:nowrap}header b{font-size:12.5px;overflow:hidden;text-overflow:ellipsis;min-width:0}header button{padding:2px 6px;font-size:11.5px}
+  main{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,54%) minmax(0,1fr)}#divider{display:none}section{order:-1;border-bottom:2px solid var(--line)}
+  aside{min-width:0}#board{padding:10px;gap:8px}#board p{max-width:100%}.katex-display{overflow-x:auto;overflow-y:hidden}
+  .glass{top:4px;padding:3px}#vers{left:4px;max-width:calc(100% - 232px)}.tools{right:4px}.glass button{padding:3px 8px}.glass input[type=color]{width:22px;height:22px;align-self:center}
+  iframe{top:42px;height:calc(100% - 42px)}
+  .composer{padding:6px 8px 8px}#chips{margin-bottom:4px;scrollbar-width:none}#status{margin-bottom:2px}textarea{font-size:16px;height:36px;min-width:0}.box{padding:4px}.toggles{margin-top:4px}}
+@media print{header,section,.composer,#divider{display:none}body,main,aside,#board{display:block;height:auto;overflow:visible;background:#fff;color:#000}#board p{background:#fff!important;color:#000!important;margin-bottom:8px}}
+</style>
+<header><b>Chalkboard tutor</b><button id="theme">Light / dark</button><button id="save">Save notes</button><button onclick="location.reload()">New lesson</button></header>
+<main>
+<aside>
+  <div id="board"><div id="hello"><h2>What shall we learn?</h2>Ask a question, or start with one of these.<div id="starters"></div></div></div>
+  <div class="composer"><div id="chips"></div><div id="status">Loading…</div>
+    <div class="box"><label title="Attach a picture"><input id="file" type="file" accept="image/*" hidden>📎</label>
+      <textarea id="text" rows="2" placeholder="Ask anything…"></textarea><button id="mic" title="Speak">🎤</button><button id="send">Send</button></div>
+    <div class="toggles"><label><input id="aloud" type="checkbox"> Read aloud</label><label><input id="check" type="checkbox" checked> Check drawings</label></div>
+  </div>
+</aside>
+<div id="divider"></div>
+<section>
+  <div class="glass" id="vers"></div>
+  <div class="glass tools"><input id="bg" type="color" value="#0d1015" title="Background"><input id="ink" type="color" value="#e8ecf1" title="Text"><input id="accent" type="color" value="#ff7a33" title="Highlight">
+    <button id="out" title="Zoom out">−</button><button id="in" title="Zoom in">+</button><button id="full" title="Full screen">⛶</button></div>
+  <div id="empty"><canvas id="intro" role="img" aria-label="Diagrams being drawn and simulated"></canvas></div>
+  <iframe id="sim" sandbox="allow-scripts" allowfullscreen title="Simulation"></iframe>
+</section>
+</main>
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/mhchem.min.js"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js"></script>
+<script>
+const $ = id => document.getElementById(id), status = s => $('status').textContent = s;
+const session = String(Date.now()) + Math.random(), queue = [], sims = [];
+let busy = false, zoom = 1, at = 0, fixes = 0, crash = '';
+const hook = `<script>
+addEventListener('message', e => { const s = e.data; if (!s.zoom) return; document.documentElement.style.zoom = s.zoom;
+  for (const k of ['bg','ink','accent']) document.documentElement.style.setProperty('--'+k, s[k]); });
+addEventListener('error', e => parent.postMessage({crash: e.message}, '*'));
+<\/script>`;
+let bridge = '', ready = Promise.resolve(), loaded = () => {};
+fetch('/bridge.js').then(r => r.text()).then(t => bridge = `<script>${t}<\/script>`);
+const tell = m => $('sim').contentWindow.postMessage(m, '*');
+function fromSim(what) {
+  return new Promise(done => {
+    const finish = v => { removeEventListener('message', hear); done(v); };
+    const hear = e => { if (e.source === $('sim').contentWindow && what in e.data) finish(e.data[what]); };
+    addEventListener('message', hear); tell({want: what}); setTimeout(() => finish(null), 2500);
+  });
+}
+async function check(html) {           // the tutor looks at its own drawing once
+  await ready; await new Promise(r => setTimeout(r, 2500));
+  if (sims[at] !== html) return;
+  const image = await fromSim('shot'); if (!image) return;
+  status('Checking the drawing…');
+  try {
+    const res = await fetch('/check', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({image})});
+    const {problems} = await res.json(); status('Ready');
+    if (problems && sims[at] === html) ask('A check of your drawing found: ' + problems + ' Fix it with show_simulation.', null, 'Improving the drawing…', true);
+  } catch (e) { status('Ready'); }
+}
+function maths(el) {
+  try { renderMathInElement(el, {throwOnError: false, delimiters:[{left:'$$',right:'$$',display:true},{left:'\\[',right:'\\]',display:true},
+    {left:'\\(',right:'\\)',display:false},{left:'$',right:'$',display:false}]}); } catch (e) { console.warn(e); }
+}
+function tidy(text, done) {           // what the student sees: no markdown, no big gaps, no half-typed formulas
+  let s = text.replace(/\*\*/g, '').replace(/^#{1,6} +/gm, '').replace(/[ \t]+$/gm, '').replace(/\n{3,}/g, '\n\n').trim();
+  if (!done) { const marks = [...s.matchAll(/(?<!\\)\$+/g)]; if (marks.length % 2) s = s.slice(0, marks.at(-1).index).trimEnd(); }
+  return s;
+}
+const phone = () => matchMedia('(max-width:860px)').matches;
+function follow() {                    // on a phone, read from the question downwards; on a laptop, follow the newest line
+  const mine = [...document.querySelectorAll('#board p.me')].at(-1), board = $('board');
+  board.scrollTop = phone() && mine ? board.scrollTop + mine.getBoundingClientRect().top - board.getBoundingClientRect().top - 8 : 1e9;
+}
+function add(text, cls) {
+  const p = document.createElement('p'); p.className = cls || ''; p.textContent = text;
+  $('hello')?.remove(); $('board').append(p); follow(); return p;
+}
+function say(text) {
+  if ($('aloud').checked) speechSynthesis.speak(new SpeechSynthesisUtterance(text.replace(/[$\\{}*_^]/g, ' ')));
+}
+function quiz({q, options, correct, why}) {
+  const box = add(q), result = document.createElement('div');
+  options.forEach((o, i) => { const b = document.createElement('button'); b.textContent = o; b.style.display = 'block';
+    b.onclick = () => { result.textContent = (i === correct ? 'Correct. ' : 'Not quite. Try again. '); if (i === correct) result.textContent += why; maths(result); };
+    box.append(b); });
+  box.append(result); maths(box);
+}
+function look() {
+  const s = {zoom};
+  for (const k of ['bg','ink','accent']) { s[k] = $(k).value; document.documentElement.style.setProperty('--'+k, s[k]); }
+  $('sim').contentWindow.postMessage(s, '*'); $('board').style.fontSize = 14.5 * zoom + 'px';
+}
+function show(i) {
+  if (!sims[i]) return; at = i; $('empty').hidden = true;
+  $('vers').replaceChildren(...sims.map((_, n) => { const b = document.createElement('button'); b.textContent = 'V' + (n + 1);
+    b.className = n === i ? 'on' : ''; b.onclick = () => show(n); return b; })); const h = sims[i];
+  ready = new Promise(r => loaded = r);
+  $('sim').srcdoc = /<head[^>]*>/i.test(h) ? h.replace(/<head[^>]*>/i, m => m + hook + bridge) : hook + bridge + h;
+}
+async function ask(text, image, shown, quiet) {
+  if (busy) { queue.push([text, image, shown, quiet]); status('Queued: I will answer this next'); return; }
+  busy = true; document.body.classList.add('busy'); crash = ''; add(shown || text, 'me');
+  const start = Date.now(); let note = 'Thinking', failed = '', made = null;
+  const replies = new Map();           // one bubble for each message from the tutor
+  const write = (r, done) => {
+    const shownText = tidy(r.raw, done); if (!shownText) return;
+    r.p ??= add(''); r.p.textContent = shownText; maths(r.p); follow();
+  };
+  const timer = setInterval(() => status(note + ' (' + Math.round((Date.now() - start) / 1000) + 's)'), 500);
+  try {
+    const screen = sims.length ? await fromSim('state') : null;
+    const res = await fetch('/ask', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({text, session, image, screen})});
+    if (!res.ok) throw new Error('Server said ' + res.status);
+    const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
+    let buffer = '';
+    for (;;) {
+      const {value, done} = await reader.read(); if (done) break;
+      const lines = (buffer + value).split('\n'); buffer = lines.pop();
+      for (const {type, data, kind, id} of lines.map(l => JSON.parse(l))) {
+        if (type === 'say') {
+          if (!replies.has(id)) replies.set(id, {raw: '', p: null});
+          const r = replies.get(id); r.raw += data; write(r, false);
+        }
+        if (type === 'board') { data.forEach(l => maths(add(l))); }
+        if (type === 'quiz') quiz(data);
+        if (type === 'status' && data?.startsWith('Illustrator')) document.body.classList.add('drawing');
+        if (type === 'simulation' || type === 'error') document.body.classList.remove('drawing');
+        if (type === 'simulation') { sims.push(data); show(sims.length - 1); made = kind ? null : data; }
+        if (type === 'status') { note = data || 'Thinking'; if (data) add(data, 'step'); }
+        if (type === 'control') data.forEach((act, i) => ready.then(() => setTimeout(() => tell({act}), 500 + i * 1800)));
+        if (type === 'error') failed = data;
+      }
+    }
+  } catch (e) { failed = e.message; }
+  clearInterval(timer);
+  replies.forEach(r => write(r, true));
+  if (replies.size) say([...replies.values()].map(r => tidy(r.raw, true)).join(' '));
+  if (failed) add('Error: ' + failed, 'err');
+  busy = false; document.body.classList.remove('busy', 'drawing'); follow(); status(failed ? 'Something went wrong' : 'Ready');
+  if (queue.length) ask(...queue.shift()); else if (made && !quiet && !crash && $('check').checked) check(made); else repair();
+}
+function repair() {
+  if (!crash || fixes >= 2 || busy) return;
+  fixes++; ask('The simulation crashed with this error: ' + crash + '. Fix it and show it again.', null, 'Fixing the simulation…');
+}
+addEventListener('message', e => {
+  if (e.source !== $('sim').contentWindow) return;
+  if (e.data.crash) { crash = e.data.crash; repair(); }
+  if (e.data.part && !busy) ask('I tapped the part "' + e.data.part + '". In two sentences, what is it and what is it doing? Do not redraw.', null, 'What is the ' + e.data.part + '?');
+});
+function shrink(file) {          // phone photos are large, and Vercel rejects requests over 4.5 MB
+  return new Promise((done, fail) => {
+    const img = new Image();
+    img.onload = () => { const k = Math.min(1, 1600 / Math.max(img.width, img.height)), c = document.createElement('canvas');
+      c.width = img.width * k; c.height = img.height * k; const g = c.getContext('2d');
+      g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(img, 0, 0, c.width, c.height);
+      URL.revokeObjectURL(img.src); done(c.toDataURL('image/jpeg', 0.85)); };
+    img.onerror = fail; img.src = URL.createObjectURL(file);
+  });
+}
+async function submit() {
+  const f = $('file').files[0], text = $('text').value.trim() || (f ? 'Please look at this.' : '');
+  if (!text) return;
+  fixes = 0; $('text').value = '';
+  if (!f) return ask(text);
+  $('file').value = '';
+  try { ask(text, await shrink(f)); } catch (e) { status('That picture could not be opened'); }
+}
+for (const [name, text] of [
+  ['Torsion', 'Show a solid steel shaft twisting in 3D under torque, then teach me.'],
+  ['Circuit', 'Draw a series and parallel circuit with a switch and moving current, then teach me.'],
+  ['Projectile', 'Show a projectile launched at an angle, then teach me.'],
+  ['Molecule', 'Show a methane molecule in 3D and explain its bond angles.'],
+  ['Reaction', 'Show methane burning in oxygen, then teach me.'],
+  ['Waves', 'Show two waves interfering and teach me.'],
+  ['Explain simpler', 'Explain that again more simply.'],
+  ['Next step', 'Go to the next step.'],
+  ['Quiz me', 'Give me one quiz question on what we just did.'],
+  ['Check what I did', 'Look at my current settings and explain what is happening.'],
+  ['Practice', 'Give me a similar exam-style question to try.']]) {
+  const b = document.createElement('button'); b.textContent = name; b.onclick = () => { fixes = 0; ask(text, null, name); }; $(/^(Show|Draw)/.test(text) ? 'starters' : 'chips').append(b);
+}
+$('send').onclick = submit; $('text').onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); submit(); } };
+$('file').onchange = () => status($('file').files[0] ? 'Picture attached: ' + $('file').files[0].name : 'Ready');
+$('theme').onclick = () => {
+  const dark = $('bg').value === '#0d1015';
+  $('bg').value = dark ? '#f4f5f7' : '#0d1015'; $('ink').value = dark ? '#14181f' : '#e8ecf1'; $('accent').value = dark ? '#d94f0a' : '#ff7a33';
+  document.documentElement.style.colorScheme = dark ? 'light' : 'dark'; look();
+};
+$('divider').onpointerdown = e => { $('divider').setPointerCapture(e.pointerId);
+  $('divider').onpointermove = m => document.documentElement.style.setProperty('--chat', Math.max(300, Math.min(innerWidth * .6, m.clientX)) + 'px'); };
+$('divider').onpointerup = () => $('divider').onpointermove = null;
+$('mic').onclick = () => {
+  const Rec = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!Rec) return status('Speaking needs Chrome or Edge');
+  speechSynthesis.cancel(); const r = new Rec();
+  r.onresult = e => ask(e.results[0][0].transcript); r.onerror = e => status('Microphone: ' + e.error);
+  r.start(); status('Listening…');
+};
+$('aloud').onchange = () => speechSynthesis.cancel();
+$('sim').onload = () => { look(); loaded(); };
+for (const k of ['bg','ink','accent']) $(k).oninput = look;
+$('in').onclick = () => { zoom = Math.min(2.5, zoom + 0.2); look(); };
+$('out').onclick = () => { zoom = Math.max(0.6, zoom - 0.2); look(); };
+$('full').onclick = () => $('sim').requestFullscreen();
+$('save').onclick = () => print();
+look(); status('Ready');
+</script>
+<script>
+(() => {   // opening animation: diagrams draw themselves, then move
+  const cv = document.getElementById('intro'), g = cv.getContext('2d'), P = Math.PI;
+  const path = (f, n = 80) => Array.from({length: n + 1}, (_, i) => f(i / n));
+  const arc = (x, y, r, a = 0, b = 2 * P) => path(u => [x + r * Math.cos(a + (b - a) * u), y + r * Math.sin(a + (b - a) * u)], 48);
+  const loop = u => { let d = u % 1 * 1200; return d < 400 ? [100 + d, 90] : d < 600 ? [500, 90 + d - 400] : d < 1000 ? [500 - (d - 600), 290] : [100, 290 - (d - 1000)]; };
+  const scenes = [
+    {name: 'Physics · projectile motion',
+     lines: [[[[40,300],[560,300]]], [[[60,300],[60,60]]], [path(u => [60 + 460 * u, 300 - 760 * u * (1 - u)]), 1],
+       [[[60,300],[107,223],[94,229],[107,223],[108,237]], 1], [arc(60, 300, 40, -1.03, 0)]],
+     text: [['θ',106,285], ['v₀',74,226], ['maximum height',232,95], ['range',270,325]],
+     move: s => ({dots: [(u => [60 + 460 * u, 300 - 760 * u * (1 - u)])(s * .45 % 1)]})},
+    {name: 'Mathematics · the sine wave',
+     lines: [[arc(130, 180, 80)], [[[250,180],[575,180]]], [[[250,80],[250,280]]], [path(u => [250 + 320 * u, 180 - 80 * Math.sin(4 * P * u)]), 1]],
+     text: [['unit circle',95,292], ['y = sin x',390,75]],
+     move: s => { const q = s * 2.2, a = [130 + 80 * Math.cos(q), 180 - 80 * Math.sin(q)], b = [250 + 320 * (q % (4 * P)) / (4 * P), a[1]];
+       return {dots: [a, b], links: [[[130,180], a], [a, b]]}; }},
+    {name: 'Engineering · electric circuit',
+     lines: [[[[100,90],[285,90]]], [[[285,60],[285,120]], 1], [[[305,75],[305,105]], 1], [[[305,90],[500,90],[500,150]]],
+       [[[500,150],[518,160],[482,176],[518,192],[482,208],[518,222],[500,232]], 1], [[[500,232],[500,290],[100,290],[100,90]]]],
+     text: [['battery',268,45], ['resistor',528,196], ['current flow',255,275]],
+     move: s => ({dots: path(i => loop(i + s * .12), 16).slice(1)})},
+    {name: 'Chemistry · water molecule',
+     lines: [[arc(300, 140, 52), 1], [arc(200, 250, 32)], [arc(400, 250, 32)], [[[265,178],[222,226]]], [[[335,178],[378,226]]], [arc(300, 140, 85, P / 4, 3 * P / 4)]],
+     text: [['O',292,147], ['H',193,257], ['H',393,257], ['104°',282,248]],
+     move: s => { const u = (Math.sin(s * 3) + 1) / 2; return {dots: [[265 - 43 * u, 178 + 48 * u], [335 + 43 * u, 178 + 48 * u]]}; }}];
+  const length = p => p.slice(1).reduce((n, b, i) => n + Math.hypot(b[0] - p[i][0], b[1] - p[i][1]), 0);
+  const calm = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+  let start = null;
+  function frame(now) {
+    if (cv.parentElement.hidden) return;                 // stop once a real simulation is showing
+    requestAnimationFrame(frame);
+    const w = cv.clientWidth, h = cv.clientHeight, d = window.devicePixelRatio || 1;
+    if (cv.width !== Math.round(w * d) || cv.height !== Math.round(h * d)) { cv.width = Math.round(w * d); cv.height = Math.round(h * d); }
+    start ??= now;
+    const t = (now - start) / 1000, scene = scenes[calm ? 0 : Math.floor(t / 7) % scenes.length], s = calm ? 4 : t % 7;
+    const css = getComputedStyle(document.documentElement), ink = css.getPropertyValue('--ink').trim(), hot = css.getPropertyValue('--accent').trim();
+    const k = Math.min(w / 640, h / 480, 1.5), done = Math.min(1, s / 3);
+    g.setTransform(d, 0, 0, d, 0, 0); g.clearRect(0, 0, w, h);
+    g.translate((w - 600 * k) / 2, (h - 360 * k) / 2); g.scale(k, k);
+    g.fillStyle = ink; g.textAlign = 'center'; g.globalAlpha = 1;
+    g.font = '600 24px system-ui'; g.fillText('Ask a question and watch it come to life', 300, -22);
+    g.font = '15px system-ui'; g.globalAlpha = .65;
+    g.fillText(document.body.classList.contains('busy') ? 'Preparing your simulation…' : (done < 1 ? 'Drawing  ' : 'Simulating  ') + scene.name, 300, 385);
+    const fade = calm ? 1 : Math.min(1, (7 - s) / .6);
+    let left = done * scene.lines.reduce((n, l) => n + length(l[0]), 0), tip;
+    g.lineCap = g.lineJoin = 'round';
+    for (const [p, accent] of scene.lines) {
+      if (left <= 0) break;
+      g.beginPath(); g.moveTo(...p[0]);
+      for (let i = 1; i < p.length && left > 0; i++) {
+        const a = p[i - 1], b = p[i], n = Math.hypot(b[0] - a[0], b[1] - a[1]), f = n ? Math.min(1, left / n) : 1;
+        tip = [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f]; g.lineTo(...tip); left -= n;
+      }
+      g.globalAlpha = fade * (accent ? 1 : .6); g.strokeStyle = accent ? hot : ink; g.lineWidth = accent ? 3.5 : 2; g.stroke();
+    }
+    const dot = (p, r) => { g.beginPath(); g.arc(p[0], p[1], r, 0, 2 * P); g.fillStyle = hot; g.fill(); };
+    g.globalAlpha = fade;
+    if (done < 1) return tip && dot(tip, 5);
+    const m = scene.move(s - 3);
+    g.setLineDash([5, 5]); g.strokeStyle = hot; g.lineWidth = 1.5;
+    for (const [a, b] of m.links || []) { g.beginPath(); g.moveTo(...a); g.lineTo(...b); g.stroke(); }
+    g.setLineDash([]); m.dots.forEach(p => dot(p, 6));
+    g.globalAlpha = fade * Math.min(1, (s - 3) / .5); g.fillStyle = ink; g.textAlign = 'left'; g.font = '17px system-ui';
+    for (const [words, x, y] of scene.text) g.fillText(words, x, y);
+  }
+  requestAnimationFrame(frame);
+})();
+</script>

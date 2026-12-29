@@ -1,0 +1,234 @@
+# Text-only tutor. Run: uvicorn app:app --port 8000
+import asyncio, json, os, re, traceback
+from dotenv import load_dotenv
+from deepagents import create_deep_agent
+from e2b import Sandbox
+from fastapi import FastAPI
+from fastapi.responses import FileResponse, StreamingResponse
+from langchain_openai import ChatOpenAI
+from langgraph.checkpoint.memory import InMemorySaver
+from langgraph.config import get_stream_writer
+from pydantic import BaseModel
+from chem import tools as chem_tools
+from contextvars import Context, ContextVar
+from typing import Literal
+
+load_dotenv()
+HERE = os.path.dirname(os.path.abspath(__file__))  # works wherever the server is started from
+
+def model(thinking):
+    return ChatOpenAI(model="deepseek-flash", base_url="https://api.deepseek.com",
+        api_key=os.environ["DEEPSEEK_API_KEY"], timeout=180, temperature=0,
+        extra_body={"thinking": {"type": "enabled" if thinking else "disabled"}})
+
+PROMPT = """You are a warm, patient tutor. Reply briefly in plain text.
+Put working and equations on the board with write_board (LaTeX between $ signs).
+Use show_simulation whenever seeing it helps, and call it again to change it.
+When the student asks to see, show or draw something, or the problem is physical
+or geometric, show it with the right tool FIRST, in the same turn, before explaining.
+Put every symbol and formula between $ signs. Use quiz to test understanding.
+For molecules and reactions use show_molecule and show_reaction, never show_simulation.
+For a reaction call show_reaction once and no other show tool.
+Copy their equations and numbers exactly. Never state a calculated number from memory:
+get it from a tool.
+You are told what is on the student's screen; use those values. While explaining, use
+control_simulation to move sliders or highlight parts, and ask the student to try things.
+Do not redraw when operating the controls is enough.
+The illustrator draws in the background, so solve straight away after calling it.
+Never pause the simulation unless the student asks.
+Check numbers with run_python. If any tool returns an error, fix the cause and
+call it again (at most 3 tries). Never use markdown. One short step per board line,
+and never draw diagrams with text characters. Teach one step, then ask the student a question."""
+
+SKILL = os.path.join(HERE, "skills", "simulation", "SKILL.md")
+
+def rules():
+    """Design rules, read only when something is being drawn."""
+    return open(SKILL, encoding="utf-8").read()
+
+def broken(html, view):
+    found = []
+    wanted, other = ("Flat", "Stage") if view == "2d" else ("Stage", "Flat")
+    if not re.search(rf"\b{wanted}\(", html) or re.search(rf"\b{other}\(", html):
+        found.append(f"this must be a {view.upper()} drawing made with {wanted}()")
+    if not re.search(r"requestAnimationFrame|\.animate\(|<animate|@keyframes", html):
+        found.append("nothing moves by itself")
+    if not re.search(r"\.label\(|\.angle\(|data-label", html):
+        found.append("nothing is labelled")
+    if re.search(r"<(input|button)\b", html):
+        found.append("it makes its own controls; use S.slider and S.value")
+    if "GridHelper" in html:
+        found.append("it draws a floor grid; remove it")
+    return found
+
+KIT = open(os.path.join(HERE, "web", "kit3d.js"), encoding="utf-8").read()
+CDN = "https://cdn.jsdelivr.net/npm/three@0.128.0/"
+LIBS = (f'<script src="{CDN}build/three.min.js"></script>'
+        f'<script src="{CDN}examples/js/controls/OrbitControls.js"></script><script>{KIT}</script>')
+
+def clean(text):
+    """Keep only the HTML, dropping any chatter or code fences."""
+    found = re.search(r"(<!doctype html|<html).*</html>", text, re.I | re.S)
+    if not found:
+        return None
+    html = found[0]
+    if not re.search(r"\b(Stage|Flat)\(", html):
+        return html
+    html, n = re.subn(r"<head[^>]*>", lambda m: m[0] + LIBS, html, count=1, flags=re.I)
+    return html if n else LIBS + html
+
+def quiz(question: str, options: list[str], correct: int, why: str) -> str:
+    """Show a tap-to-answer question. correct is the index of the right option, from 0."""
+    get_stream_writer()({"type": "quiz", "data": {"q": question, "options": options, "correct": correct, "why": why}})
+    return "Shown. Do not reveal the answer."
+
+last = {}  # each student's latest drawing, by session
+
+def write_board(lines: list[str]) -> str:
+    """Write lines on the student's board."""
+    get_stream_writer()({"type": "board", "data": lines})
+    return "Written."
+
+current = ContextVar("current")
+
+async def illustrate(request, view, question, session, out):
+    """The illustrator agent: draws while the tutor keeps teaching."""
+    send = lambda kind, data: out.put_nowait({"type": kind, "data": data})
+    wanted = "Flat" if view == "2d" else "Stage"
+    brief = (f"Student's question:\n{question}\n\nWhat to draw:\n{request}\n\n"
+             f"This must be {view.upper()}: use const S = {wanted}();")
+    previous = last.get(session)
+    if previous and previous["view"] == view:  # an old 3D drawing must not steer a new 2D one
+        brief += "\n\nCurrent simulation (edit it if relevant):\n" + previous["html"]
+    try:
+        for attempt in range(2):
+            reply = await model(True).ainvoke([("system", rules()), ("user", brief)])
+            html = clean(reply.content)
+            missing = broken(html.replace(LIBS, ""), view) if html else ["no complete HTML"]
+            if not missing:
+                break
+            send("status", "Illustrator is redrawing: " + ", ".join(missing))
+            brief += "\nYour last attempt broke the rules: " + ", ".join(missing) + ". Fix that."
+        if not html:
+            raise ValueError("no drawing came back")
+        last[session] = {"html": html.replace(LIBS, ""), "view": view}
+        send("simulation", html)
+    except Exception as error:
+        traceback.print_exc()
+        send("error", f"Drawing failed: {error}")
+
+async def show_simulation(request: str, view: Literal["2d", "3d"]) -> str:
+    """Ask the illustrator to draw or change the simulation. Returns at once.
+    view is "2d" when everything lies in one plane (projectiles, forces, circuits, ray optics,
+    graphs, waves, plane geometry) and "3d" only when depth matters (solids, torsion, machines,
+    orbits, fields in space, anatomy). If the student asks for 2D or 3D, obey them."""
+    out, tasks, question, session = current.get()
+    out.put_nowait({"type": "status", "data": "Illustrator is drawing while I solve…"})
+    tasks.append(asyncio.create_task(illustrate(request, view, question, session, out), context=Context()))
+    return "The illustrator has started. Solve now; do not wait for it or operate it in this turn."
+
+async def run_python(code: str) -> str:
+    """Run Python (numpy, scipy, sympy) to check maths. Print the results."""
+    get_stream_writer()({"type": "status", "data": "Checking the maths…"})
+    def run():
+        try:
+            box = Sandbox.create(template="tutor-sandbox")
+            try:
+                box.files.write("/home/user/calc.py", code)
+                return box.commands.run("python /home/user/calc.py", timeout=30).stdout
+            finally:
+                box.kill()
+        except Exception as error:
+            return f"Error: {error}"
+    return await asyncio.to_thread(run)
+
+def control_simulation(actions: list[str]) -> str:
+    """Operate the simulation on screen. Each action is 'set <control id> <value>',
+    'click <control id or button text>' or 'highlight <part name>'."""
+    get_stream_writer()({"type": "control", "data": actions})
+    return "Done on screen."
+
+agent = create_deep_agent(model=model(False), system_prompt=PROMPT,
+    tools=[write_board, show_simulation, run_python, quiz, control_simulation, *chem_tools(LIBS)], checkpointer=InMemorySaver())
+app = FastAPI()
+
+class Question(BaseModel):
+    text: str
+    image: str | None = None
+    session: str
+    screen: dict | None = None
+
+@app.get("/")
+def home():
+    return FileResponse(os.path.join(HERE, "web", "index.html"), headers={"Cache-Control": "no-store"})
+
+@app.get("/bridge.js")
+def bridge():
+    return FileResponse(os.path.join(HERE, "web", "bridge.js"), media_type="text/javascript")
+
+class Shot(BaseModel):
+    image: str
+
+@app.post("/check")
+async def check(shot: Shot):
+    ask_for = ("Screenshot of a teaching simulation. Reply exactly OK unless there is a serious "
+               "visible problem (overlapping or cut-off labels, missing parts, a label line ending on the wrong part, clearly wrong geometry, "
+               "hard-to-read colours, motion or a graph without numbered axes); "
+               "then describe it in two sentences.")
+    try:
+        reply = await model(False).ainvoke([("user", [{"type": "text", "text": ask_for},
+            {"type": "image_url", "image_url": {"url": shot.image}}])])
+        said = reply.content.strip()
+        return {"problems": "" if said.upper().startswith("OK") else said}
+    except Exception:
+        traceback.print_exc()
+        return {"problems": ""}
+
+@app.post("/ask")
+async def ask(q: Question):
+    text = q.text
+    if re.search(r"\b(show|draw|simulat\w*)\b", text, re.I) and "Do not redraw" not in text:
+        text += "\n(Show it now with ONE of show_reaction, show_molecule or show_simulation, before explaining.)"
+    if q.screen:
+        text += "\n[On the student's screen now: " + json.dumps(q.screen)[:2000] + "]"
+    content = [{"type": "text", "text": text}]
+    if q.image:
+        content.append({"type": "image_url", "image_url": {"url": q.image}})
+
+    async def events():
+        out, tasks = asyncio.Queue(), []
+        current.set((out, tasks, q.text, q.session))
+
+        async def solve():  # the tutor agent
+            try:
+                async for mode, item in agent.astream(
+                        {"messages": [{"role": "user", "content": content}]},
+                        {"configurable": {"thread_id": q.session}}, stream_mode=["messages", "custom"]):
+                    if mode == "custom":
+                        out.put_nowait(item)
+                    else:
+                        chunk, meta = item
+                        if meta.get("langgraph_node") == "model" and isinstance(chunk.content, str) and chunk.content:
+                            out.put_nowait({"type": "say", "id": chunk.id, "data": chunk.content})
+            except Exception as error:
+                traceback.print_exc()
+                out.put_nowait({"type": "error", "data": f"{type(error).__name__}: {error}"})
+
+        tasks.append(asyncio.create_task(solve()))
+        locked = False
+        try:
+            while not (all(t.done() for t in tasks) and out.empty()):
+                try:
+                    item = await asyncio.wait_for(out.get(), 0.2)
+                except TimeoutError:
+                    continue
+                if item["type"] == "simulation":
+                    if locked and item.get("kind") != "reaction":
+                        continue  # never cover a reaction animation
+                    locked = locked or item.get("kind") == "reaction"
+                yield json.dumps(item) + "\n"
+        finally:
+            for task in tasks:
+                task.cancel()
+
+    return StreamingResponse(events(), media_type="application/x-ndjson")
