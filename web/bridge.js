@@ -41,12 +41,27 @@
     const bar = document.getElementById('kui-bar');
     if (bar) { toggle.style.cssText = ''; bar.append(toggle); } else document.body.append(toggle);
   }
+  function makeBox(t) {          // a label: drag it anywhere; tap it to ask about the part
+    t.box = document.createElement('div'); layer.append(t.box);
+    t.box.style.cssText = 'position:absolute;font:13px system-ui;line-height:1.3;pointer-events:auto;cursor:grab;touch-action:none;user-select:none;white-space:nowrap';
+    let from = null, moved = false;
+    t.box.addEventListener('pointerdown', e => { e.stopPropagation(); from = [e.clientX, e.clientY, t.x, t.y]; moved = false; t.box.setPointerCapture(e.pointerId); });
+    t.box.addEventListener('pointermove', e => {
+      if (!from || !t.p) return;
+      const dx = (e.clientX - from[0]) / zoom(), dy = (e.clientY - from[1]) / zoom();
+      if (Math.hypot(dx, dy) > 5) moved = true;
+      if (moved) t.drag = [from[2] + dx - t.p[0], from[3] + dy - t.p[1]];     // remembered relative to its part, so it follows
+    });
+    t.box.addEventListener('pointerup', () => { if (from && !moved) parent.postMessage({part: t.text()}, '*'); from = null; });
+    t.box.addEventListener('pointercancel', () => from = null);
+  }
+  addEventListener('kit-reset', () => tags.forEach(t => delete t.drag));
   function arrange() {
     requestAnimationFrame(arrange);
     if (!document.body) return;
     document.querySelectorAll('[data-label]').forEach(e => {
       const svg = e.ownerSVGElement;
-      if (svg && !svg.shrunk) { svg.shrunk = true; const r = svg.getBoundingClientRect();   // make room at both sides
+      if (svg && !svg.shrunk && innerWidth > 600) { svg.shrunk = true; const r = svg.getBoundingClientRect();   // make room at both sides
         if (!svg.hasAttribute('viewBox')) svg.setAttribute('viewBox', `0 0 ${r.width} ${r.height}`);
         for (const [p, v] of [['display', 'block'], ['width', '60%'], ['height', 'auto'], ['margin-left', '20%']]) svg.style.setProperty(p, v, 'important'); }
       if (e.tagged) return; e.tagged = true;
@@ -55,47 +70,61 @@
     });
     if (!tags.length) return;
     if (!layer) setUp();
-    const z = zoom(), width = innerWidth / z, height = innerHeight / z, gutter = width * .2, sides = [[], []];
+    const z = zoom(), width = innerWidth / z, height = innerHeight / z, gutter = width * .2;
     for (const t of tags) {
-      if (!t.box) { t.box = document.createElement('div'); layer.append(t.box);
-        t.box.style.cssText = 'position:absolute;font:14px system-ui;line-height:1.3;pointer-events:auto;cursor:pointer';
-        t.box.onclick = () => parent.postMessage({part: t.text()}, '*'); }
+      if (!t.box) makeBox(t);
       const p = showing && t.at(); t.box.hidden = !p; if (!p) continue;
       const at = [p[0] / z, p[1] / z];
+      if (at[0] < 0 || at[0] > width || at[1] < 0 || at[1] > height) { t.box.hidden = true; continue; }   // zoomed out of sight
       if (t.p && Math.hypot(at[0] - t.p[0], at[1] - t.p[1]) > 1) t.moving = true;
       t.p = at; t.box.textContent = t.text();
-      if (t.on) { Object.assign(t.box.style, {color: '#000', textShadow: '0 0 3px #fff'});
+      if (t.on && !t.drag) { Object.assign(t.box.style, {color: '#000', textShadow: '0 0 3px #fff', background: 'none', border: '0', padding: '0'});
         t.x = t.p[0] - t.box.offsetWidth / 2; t.y = t.p[1] - t.box.offsetHeight / 2; continue; }
-      Object.assign(t.box.style, {color: 'var(--ink)', background: 'var(--bg)', border: '1px solid var(--accent)',
-        borderRadius: '4px', padding: '1px 6px', maxWidth: gutter - 20 + 'px'});
-      t.beside = t.near || t.moving || t.text().length <= 3;
+      Object.assign(t.box.style, {color: 'var(--ink)', textShadow: 'none', background: 'color-mix(in srgb,var(--bg) 85%,transparent)',
+        border: '1px solid color-mix(in srgb,var(--accent) 60%,transparent)', borderRadius: '8px', padding: '2px 7px'});
+      t.beside = t.near || t.moving || t.text().length <= 3 || width <= 600;
     }
-    const live = tags.filter(t => !t.box.hidden && !t.on), taken = [];
-    for (const id of ['kui-bar', 'kui-sliders', 'kui-values']) { const r = document.getElementById(id)?.getBoundingClientRect();
-      if (r) taken.push([r.x / z, r.y / z, r.width / z, r.height / z]); }
-    const free = (x, y, w, h) => !taken.some(r => x < r[0] + r[2] && x + w > r[0] && y < r[1] + r[3] && y + h > r[1]);
-    const still = live.filter(t => !t.beside).sort((m, n) => m.p[1] - n.p[1]);
-    const left = Math.min(...still.map(t => t.p[0])), right = Math.max(...still.map(t => t.p[0]));
+    const live = tags.filter(t => !t.box.hidden && (!t.on || t.drag)), taken = [];
+    const keepOff = el => { const r = el?.getBoundingClientRect(); if (r?.width) taken.push([r.x / z, r.y / z, r.width / z, r.height / z]); };
+    for (const id of ['kui-bar', 'kui-sliders', 'kui-values', 'kui-zoom']) keepOff(document.getElementById(id));
+    document.querySelectorAll('body>svg text').forEach(keepOff);          // axis numbers and measurements
+    for (const t of live) taken.push([t.p[0] - 8, t.p[1] - 8, 16, 16]);   // and the parts themselves
+    const free = (x, y, w, h) => x >= 2 && y >= 2 && x + w <= width - 2 && y + h <= height - 2 &&
+      !taken.some(r => x < r[0] + r[2] + 4 && x + w + 4 > r[0] && y < r[1] + r[3] + 4 && y + h + 4 > r[1]);
     let drawn = '';
-    const join = t => drawn += `<polyline points="${t.path.join(' ')}" fill="none" stroke="var(--accent)" stroke-width="1.2"/>`
-      + `<circle cx="${t.p[0]}" cy="${t.p[1]}" r="3" fill="var(--accent)"/>`;
+    const join = t => drawn += `<polyline points="${t.path.join(' ')}" fill="none" stroke="var(--accent)" stroke-width="1" opacity="0.75"/>`
+      + `<circle cx="${t.p[0]}" cy="${t.p[1]}" r="2.5" fill="var(--accent)"/>`;
+    const lead = t => {          // pointer line from the part to the nearest edge of its label
+      const bw = t.box.offsetWidth, bh = t.box.offsetHeight;
+      t.path = [t.p, [Math.max(t.x, Math.min(t.p[0], t.x + bw)), Math.max(t.y, Math.min(t.p[1], t.y + bh))]]; join(t);
+    };
+    for (const t of live.filter(t => t.drag)) {       // placed by the student: stays where it was put
+      const bw = t.box.offsetWidth, bh = t.box.offsetHeight;
+      t.x = Math.max(2, Math.min(width - bw - 2, t.p[0] + t.drag[0])); t.y = Math.max(2, Math.min(height - bh - 2, t.p[1] + t.drag[1]));
+      taken.push([t.x, t.y, bw, bh]); lead(t);
+    }
+    const still = live.filter(t => !t.drag && !t.beside).sort((m, n) => m.p[1] - n.p[1]);
+    const left = Math.min(...still.map(t => t.p[0])), right = Math.max(...still.map(t => t.p[0]));
     for (const t of still) {
+      t.box.style.maxWidth = gutter + 'px';
       const bw = t.box.offsetWidth || 60, bh = t.box.offsetHeight || 22, side = t.p[0] < width / 2 ? 0 : 1;
-      const x = side ? Math.min(width - bw - 6, right + 70) : Math.max(6, left - 70 - bw);
-      let y = Math.max(44, t.p[1] - bh / 2 - 20);
-      while (!free(x, y, bw, bh) && y < height - bh) y += bh + 6;
+      const x = side ? Math.min(width - bw - 6, right + 90) : Math.max(6, left - 90 - bw);
+      let y = Math.max(44, t.p[1] - bh / 2 - 30);
+      while (!free(x, y, bw, bh) && y < height - 2 * bh) y += bh + 10;
       if (!t.home || Math.hypot(x - t.home[0], y - t.home[1]) > 30) t.home = [x, y];
       [t.x, t.y] = t.home; taken.push([t.x, t.y, bw, bh]);
       const edge = side ? t.x : t.x + bw, mid = t.y + bh / 2;
       t.path = [t.p, [edge + (side ? -20 : 20), mid], [edge, mid]]; join(t);
     }
-    for (const t of live.filter(t => t.beside)) {
-      const bw = t.box.offsetWidth || 30, bh = t.box.offsetHeight || 22, [px, py] = t.p;
-      const spots = [[10, -bh - 8], [10, 8], [-bw - 10, -bh - 8], [-bw - 10, 8], [16, -2 * bh - 16], [16, bh + 16]];
+    for (const t of live.filter(t => !t.drag && t.beside)) {      // fan out: try further and further from the part
+      const bw = t.box.offsetWidth || 30, bh = t.box.offsetHeight || 22, [px, py] = t.p, spots = [];
+      for (const d of [30, 52, 78, 110]) spots.push([d * .7, -d * .7 - bh], [-d * .7 - bw, -d * .7 - bh], [d * .7, d * .7],
+        [-d * .7 - bw, d * .7], [-bw / 2, -d - bh], [-bw / 2, d], [d, -bh / 2], [-d - bw, -bh / 2]);
       const fits = ([dx, dy]) => free(px + dx, py + dy, bw, bh);
       if (!(spots[t.spot] && fits(spots[t.spot]))) t.spot = Math.max(0, spots.findIndex(fits));
-      const [dx, dy] = spots[t.spot]; t.x = px + dx; t.y = py + dy; taken.push([t.x, t.y, bw, bh]);
-      t.path = [t.p, [t.x + (dx < 0 ? bw : 0), t.y + (dy < 0 ? bh : 0)]]; join(t);
+      const [dx, dy] = spots[t.spot];
+      t.x = Math.max(2, Math.min(width - bw - 2, px + dx)); t.y = Math.max(2, Math.min(height - bh - 2, py + dy));
+      taken.push([t.x, t.y, bw, bh]); lead(t);
     }
     lines.innerHTML = drawn;
     for (const t of tags) if (!t.box.hidden) { t.box.style.left = t.x + 'px'; t.box.style.top = t.y + 'px'; }
@@ -160,7 +189,7 @@
     function open(x, y, apply) {
       close(); menu = document.createElement('div'); menu.id = 'paint';
       menu.style.cssText = 'position:fixed;z-index:9;display:flex;gap:6px;padding:8px;border-radius:10px;border:1px solid var(--accent);background:var(--bg)';
-      for (const colour of ['#ffffff', '#111111', '#ff7a33', '#ffd93d', '#4ade80', '#38bdf8', '#f472b6', '#ff5252']) {
+      for (const colour of ['#ffffff', '#111111', '#4c8dff', '#ffd93d', '#4ade80', '#38bdf8', '#f472b6', '#ff5252']) {
         const spot = document.createElement('div'); spot.onclick = () => apply(colour);
         spot.style.cssText = 'width:22px;height:22px;border-radius:50%;cursor:pointer;border:1px solid #888;background:' + colour; menu.append(spot);
       }

@@ -1,19 +1,20 @@
 // A drawing sits inside the chat, so a vertical swipe or the mouse wheel should scroll the chat.
 // In full screen (a tall frame) the drawing takes every gesture again.
 const embedded = () => innerHeight <= 560;
-function letThePageScroll(surface) {
-  const set = () => surface.style.touchAction = embedded() ? 'pan-y' : 'none';
+function letThePageScroll(surface, zoomed = () => false) {
+  const set = () => surface.style.touchAction = embedded() && !zoomed() ? 'pan-y' : 'none';
   set(); addEventListener('resize', set);
   let from = null;
   addEventListener('touchstart', e => from = [e.touches[0].clientX, e.touches[0].clientY], true);
-  addEventListener('touchmove', e => { if (embedded() && from && e.touches.length === 1 &&
+  addEventListener('touchmove', e => { if (embedded() && !zoomed() && from && e.touches.length === 1 &&
     Math.abs(e.touches[0].clientY - from[1]) > Math.abs(e.touches[0].clientX - from[0])) e.stopPropagation(); }, true);
   addEventListener('wheel', e => { if (embedded() && !e.ctrlKey) e.stopPropagation(); }, true);
+  return set;
 }
 function Panels() {
   // ---- the same fixed layout for every simulation: views top left, sliders bottom left, values top right
   const css = document.createElement('style');
-  css.textContent = `:root{--bg:#0d1015;--ink:#e8ecf1;--accent:#ff7a33;color-scheme:dark}
+  css.textContent = `:root{--bg:#06080d;--ink:#e8edf7;--accent:#4c8dff;color-scheme:dark}
     html,body{margin:0;background:var(--bg)!important;color:var(--ink)}
     .kui{position:fixed!important;z-index:7;display:flex;gap:6px;padding:7px;border-radius:10px;background:color-mix(in srgb,var(--bg) 88%,var(--ink))!important;color:var(--ink);font:13px system-ui}
     .kui *{margin:0!important;font:13px system-ui!important;color:var(--ink)!important}
@@ -21,14 +22,18 @@ function Panels() {
     .kui input{width:130px!important;accent-color:var(--accent)} .kui label{display:flex!important;justify-content:space-between;align-items:center;gap:10px}
     .kui:empty{display:none!important}
     #kui-bar{flex-wrap:wrap;max-width:calc(100% - 22px)}
+    #kui-zoom{gap:4px;padding:4px;top:4px;right:8px}
+    #kui-zoom button{width:30px;height:30px;padding:0!important;text-align:center;font-size:17px!important;border-color:color-mix(in srgb,var(--accent) 45%,transparent)!important}
     @media(max-width:600px){             /* phone: drawing on top, numbers and sliders underneath it */
-      #kui-sliders{left:4px!important;right:4px;bottom:4px!important}
+      #kui-sliders{left:4px!important;right:4px;bottom:4px!important;gap:1px;padding:5px 8px}
+      #kui-sliders input{height:18px}
+      #kui-zoom{flex-direction:column;right:4px!important;top:calc(var(--bar) + 4px)!important}
       #kui-values{top:auto!important;left:4px;right:4px!important;bottom:var(--sliders)!important;max-width:none!important;flex-direction:row!important;flex-wrap:wrap;column-gap:14px}
       body>svg,#stage{top:var(--bar)!important;height:calc(100% - var(--bar) - var(--dock))!important}}`;
   document.head.append(css);
   const panel = (id, place) => { const p = document.createElement('div'); p.id = id; p.className = 'kui'; p.style.cssText = place; document.body.append(p); return p; };
   const bar = panel('kui-bar', 'top:4px;left:4px'), sliders = panel('kui-sliders', 'bottom:8px;left:8px;flex-direction:column'),
-    values = panel('kui-values', 'top:40px;right:8px;flex-direction:column;max-width:34%');
+    values = panel('kui-values', 'top:52px;right:8px;flex-direction:column;max-width:34%');
   const measure = () => { const s = sliders.offsetHeight, v = values.offsetHeight, root = document.documentElement.style;
     root.setProperty('--sliders', s + 10 + 'px'); root.setProperty('--dock', s + v + 16 + 'px');
     root.setProperty('--bar', bar.offsetHeight + 8 + 'px'); };
@@ -49,8 +54,14 @@ function Panels() {
     return v => now.textContent = v;
   }
 
-  const restore = () => { for (const [i, v] of defaults) { i.value = v; i.dispatchEvent(new Event('input')); } };
-  return {button, slider, value, restore};
+  const restore = () => { for (const [i, v] of defaults) { i.value = v; i.dispatchEvent(new Event('input')); }
+    dispatchEvent(new Event('kit-reset')); };
+  function zoomer(closer, further, all) {      // + and - beside the drawing
+    const box = panel('kui-zoom', '');
+    for (const [name, title, fn] of [['+', 'Zoom in', closer], ['\u2212', 'Zoom out', further], ['\u2922', 'Fit the whole drawing', all]]) {
+      const b = document.createElement('button'); b.textContent = name; b.title = title; b.setAttribute('aria-label', title); b.onclick = fn; box.append(b); }
+  }
+  return {button, slider, value, restore, zoomer};
 }
 function Stage() {
   const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(45, 1, 0.1, 1000);
@@ -65,7 +76,9 @@ function Stage() {
   scene.add(sun, new THREE.AmbientLight(0xffffff, 0.6));
   let run = true, speed = 1, tick = () => {}, last = null, t = 0, fitted = false;
 
-  const {button, slider, value, restore} = Panels();
+  const {button, slider, value, restore, zoomer} = Panels();
+  const dolly = f => camera.position.sub(controls.target).multiplyScalar(f).add(controls.target);
+  zoomer(() => dolly(0.8), () => dolly(1.25), () => fit());
 
   // ---- fill the frame: measure everything that moves, then place the camera
   function fit() {
@@ -103,7 +116,7 @@ function Stage() {
     (window.tags ||= []).push(l); return l;
   }
   function angle(text, corner, a, b, radius = 1) {   // labelled arc between two arms
-    const line = new THREE.Line(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({color: 0xffb020}));
+    const line = new THREE.Line(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({color: 0x7dd3fc}));
     const l = label(text, 0, 0, 0); l.near = true; const c = new THREE.Vector3(...corner); scene.add(line);
     function set(a, b, words) {
       const u = new THREE.Vector3(...a).sub(c).normalize(), v = new THREE.Vector3(...b).sub(c).normalize();
@@ -127,10 +140,13 @@ function Stage() {
 }
 
 function Flat() {   // 2D drawing in world units with y pointing UP; same controls and labels as 3D
-  const {button, slider, value, restore} = Panels(), NS = 'http://www.w3.org/2000/svg';
+  const {button, slider, value, restore, zoomer} = Panels(), NS = 'http://www.w3.org/2000/svg';
   const make = (tag, attrs, parent) => { const e = document.createElementNS(NS, tag);
     for (const k in attrs) e.setAttribute(k, attrs[k]); parent.append(e); return e; };
-  const svg = make('svg', {}, document.body); svg.style.cssText = 'position:fixed;inset:0;width:100%;height:100%'; letThePageScroll(svg);
+  const svg = make('svg', {}, document.body); svg.style.cssText = 'position:fixed;inset:0;width:100%;height:100%';
+  const zoom = {k: 1, x: 0, y: 0};         // the viewer's own zoom and pan, on top of the fitted view
+  let base = null;                         // the fitted view box
+  const touching = letThePageScroll(svg, () => zoom.k > 1.01);
   const world = make('g', {transform: 'scale(1,-1)'}, svg), redraws = [], words = [];
   let run = true, speed = 1, t = 0, last = null, fitted = false, tick = () => {};
   let drawn = 1, stale = false;            // drawn: 0..1 while the picture draws itself, before it moves
@@ -166,6 +182,15 @@ function Flat() {   // 2D drawing in world units with y pointing UP; same contro
     const draw = () => { el.setAttribute('d', `M${now[0]} ${now[1]} h0`); el.style.display = drawn < 1 ? 'none' : ''; };
     draw(); redraws.push(draw); return {el, set: (x, y) => { now = [x, y]; draw(); }};
   }
+  function draggable(el, move) {           // press on a name and pull it somewhere clearer
+    let from = null;
+    el.style.cursor = 'grab'; el.style.pointerEvents = 'all';
+    el.addEventListener('touchstart', e => e.preventDefault(), {passive: false});
+    el.addEventListener('pointerdown', e => { e.stopPropagation(); from = [e.clientX, e.clientY]; el.setPointerCapture(e.pointerId); });
+    el.addEventListener('pointermove', e => { if (!from) return; e.stopPropagation();
+      move(e.clientX - from[0], e.clientY - from[1]); from = [e.clientX, e.clientY]; });
+    for (const type of ['pointerup', 'pointercancel']) el.addEventListener(type, () => from = null);
+  }
   function arrow(x1, y1, x2, y2, color = 'var(--accent)', name) {
     const el = path(color, 2.5, name); let now = [x1, y1, x2, y2];
     const draw = () => { const [a, b, c, e] = now, q = Math.atan2(e - b, c - a), n = Math.min(11 * unit(), Math.hypot(c - a, e - b) * 0.4);
@@ -183,7 +208,7 @@ function Flat() {   // 2D drawing in world units with y pointing UP; same contro
   // a measurement: end ticks, a double-headed line and its name. offset is in screen pixels;
   // positive puts it to the left of the direction of travel from (x1,y1) to (x2,y2)
   function dimension(name, x1, y1, x2, y2, offset = -40, part_ = name.split('=')[0].trim()) {
-    const group = make('g', {'data-part': part_}, world); let now = [x1, y1, x2, y2], words_ = name;
+    const group = make('g', {'data-part': part_}, world); let now = [x1, y1, x2, y2], words_ = name, moved = [0, 0];   // how far its name was dragged
     const lines = [0, 1, 2].map(i => { const e = path('var(--accent)', i ? 1.5 : 2.5); group.append(e); return e; });
     const el = make('text', {fill: 'var(--accent)', stroke: 'var(--bg)', 'stroke-width': 5, 'paint-order': 'stroke',
       'vector-effect': 'non-scaling-stroke', 'font-family': 'system-ui', 'font-weight': 600}, group);
@@ -201,9 +226,11 @@ function Flat() {   // 2D drawing in world units with y pointing UP; same contro
       el.textContent = words_; el.style.display = drawn < 1 ? 'none' : '';
       el.setAttribute('text-anchor', level ? 'middle' : nx * side > 0 ? 'start' : 'end');
       el.setAttribute('font-size', (small() ? 12 : 15) * u);
-      el.setAttribute('transform', `translate(${(p[0] + q[0]) / 2 + nx * gap} ${(p[1] + q[1]) / 2 + ny * gap - 5 * u}) scale(1,-1)`);
+      el.setAttribute('transform', `translate(${(p[0] + q[0]) / 2 + nx * gap + moved[0] * u} ${(p[1] + q[1]) / 2 + ny * gap - 5 * u - moved[1] * u}) scale(1,-1)`);
     };
     draw(); words.push(draw); redraws.push(draw);
+    draggable(el, (dx, dy) => { moved = [moved[0] + dx, moved[1] + dy]; draw(); });
+    addEventListener('kit-reset', () => { moved = [0, 0]; draw(); });
     return {el: group, set: (a, b, c, e, text_) => { now = [a, b, c, e]; if (text_) words_ = text_; draw(); }};
   }
   const nice = span => { const raw = span / 6, ten = 10 ** Math.floor(Math.log10(raw));
@@ -244,6 +271,22 @@ function Flat() {   // 2D drawing in world units with y pointing UP; same contro
     }
     set(from, to); return {el: arc.el, set};
   }
+  function view() {                        // the fitted view box, seen through the viewer's zoom and pan
+    if (!base) return;
+    const w = base.w / zoom.k, h = base.h / zoom.k;
+    svg.setAttribute('viewBox', `${base.x + base.w / 2 + zoom.x - w / 2} ${base.y + base.h / 2 + zoom.y - h / 2} ${w} ${h}`);
+  }
+  const resize = () => { redraw(); words.forEach(draw => draw()); };
+  function zoomAt(f, cx, cy) {             // zoom about a point of the screen (default: the middle)
+    const m = svg.getScreenCTM(); if (!base || !m) return;
+    const r = svg.getBoundingClientRect(), p = new DOMPoint(cx ?? r.x + r.width / 2, cy ?? r.y + r.height / 2).matrixTransform(m.inverse());
+    const next = Math.max(0.5, Math.min(8, zoom.k * f)), keep = zoom.k / next;
+    const mx = base.x + base.w / 2, my = base.y + base.h / 2;
+    zoom.x = p.x + (mx + zoom.x - p.x) * keep - mx; zoom.y = p.y + (my + zoom.y - p.y) * keep - my;
+    zoom.k = next; view(); resize(); touching();
+  }
+  function pan(dx, dy) { const u = unit(); zoom.x -= dx * u; zoom.y -= dy * u; view(); resize(); }
+  const unzoom = () => { Object.assign(zoom, {k: 1, x: 0, y: 0}); view(); resize(); touching(); };
   function fit() {                        // fill the frame, including everywhere things move
     const was = drawn; drawn = 1;
     for (let pass = 0; pass < 3; pass++) {   // text size depends on the zoom, so settle it
@@ -251,18 +294,32 @@ function Flat() {   // 2D drawing in world units with y pointing UP; same contro
       for (const s of [0, 1, 2, 3, 4, 6, 8]) { tick(s, 0); redraw(); words.forEach(draw => draw()); const b = world.getBBox();
         x0 = Math.min(x0, b.x); y0 = Math.min(y0, b.y); x1 = Math.max(x1, b.x + b.width); y1 = Math.max(y1, b.y + b.height); }
       const wide = x1 - x0 || 1, tall = y1 - y0 || 1;
-      const side = small() ? .03 : .12;
-      svg.setAttribute('viewBox', `${x0 - wide * side} ${-y1 - tall * .25} ${wide * (1 + 2 * side)} ${tall * 1.5}`);
+      const side = small() ? .04 : .12, over = small() ? .1 : .2;
+      base = {x: x0 - wide * side, y: -y1 - tall * over, w: wide * (1 + 2 * side), h: tall * (1 + 2 * over)};
+      view();
     }
     drawn = was; tick(t, 0); redraw(); words.forEach(draw => draw());
   }
-  const resize = () => { redraw(); words.forEach(draw => draw()); };
-  svg.onwheel = e => { if (embedded() && !e.ctrlKey) return; e.preventDefault(); const v = svg.viewBox.baseVal, k = e.deltaY > 0 ? 1.1 : 0.9;
-    v.x += v.width * (1 - k) / 2; v.y += v.height * (1 - k) / 2; v.width *= k; v.height *= k; resize(); };
-  svg.onpointermove = e => { if (!e.buttons) return; const v = svg.viewBox.baseVal; v.x -= e.movementX * unit(); v.y -= e.movementY * unit(); };
+  // ---- wheel, one-finger drag and two-finger pinch
+  svg.onwheel = e => { if (embedded() && !e.ctrlKey) return; e.preventDefault(); zoomAt(e.deltaY > 0 ? 0.9 : 1.1, e.clientX, e.clientY); };
+  const fingers = new Map();
+  svg.addEventListener('pointerdown', e => fingers.set(e.pointerId, [e.clientX, e.clientY]));
+  svg.addEventListener('pointermove', e => {
+    const was = fingers.get(e.pointerId); if (!was || !e.buttons) return;
+    const other = [...fingers].find(([id]) => id !== e.pointerId)?.[1];
+    fingers.set(e.pointerId, [e.clientX, e.clientY]);
+    if (other) {
+      const before = Math.hypot(was[0] - other[0], was[1] - other[1]), after = Math.hypot(e.clientX - other[0], e.clientY - other[1]);
+      pan((e.clientX - was[0]) / 2, (e.clientY - was[1]) / 2);
+      if (before > 10) zoomAt(after / before, (e.clientX + other[0]) / 2, (e.clientY + other[1]) / 2);
+    } else if (e.pointerType === 'mouse' || !embedded() || zoom.k > 1.01) pan(e.clientX - was[0], e.clientY - was[1]);
+  });
+  for (const type of ['pointerup', 'pointercancel', 'pointerleave']) svg.addEventListener(type, e => fingers.delete(e.pointerId));
+  for (const type of ['touchstart', 'touchmove']) svg.addEventListener(type, e => { if (e.touches.length > 1) e.preventDefault(); }, {passive: false});
+  zoomer(() => zoomAt(1.35), () => zoomAt(1 / 1.35), unzoom);
   new ResizeObserver(() => requestAnimationFrame(() => stale = true)).observe(svg);      // screen turned, or the sliders took more room
   button('Pause', b => { run = !run; b.textContent = run ? 'Pause' : 'Play'; });
-  button('Reset', () => { t = 0; restore(); fit(); drawn = 0; redraw(); });
+  button('Reset', () => { t = 0; restore(); unzoom(); fit(); drawn = 0; redraw(); });
   slider('Speed', 0.1, 2, 1, v => speed = v, 0.1);
   function frame(now) {
     const real = last === null ? 0 : Math.min((now - last) / 1000, 0.05), dt = real * speed; last = now;

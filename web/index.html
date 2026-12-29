@@ -2,64 +2,94 @@
 <title>Chalkboard tutor</title>
 <link href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" rel="stylesheet">
 <style>
-:root{color-scheme:dark;--bg:#0d1015;--ink:#e8ecf1;--accent:#ff7a33;--panel:color-mix(in srgb,var(--bg),var(--ink) 4%);--line:color-mix(in srgb,var(--bg),var(--ink) 15%)}
+:root{color-scheme:dark;--bg:#06080d;--ink:#e8edf7;--accent:#4c8dff;--panel:color-mix(in srgb,var(--bg),var(--accent) 7%);--line:color-mix(in srgb,var(--bg),var(--ink) 11%);--soft:color-mix(in srgb,var(--ink),var(--bg) 40%)}
 *{box-sizing:border-box}[hidden]{display:none!important}
-body{margin:0;height:100vh;height:100dvh;display:flex;flex-direction:column;background:var(--bg);color:var(--ink);font:15px/1.55 Inter,system-ui,sans-serif}
-header button,header summary,.composer button,#chat button.plain,#chat p button{font:inherit;color:inherit;cursor:pointer;background:none;border:1px solid var(--line);border-radius:8px;padding:5px 11px}
-button:hover{border-color:var(--accent)}input[type=color]{width:28px;height:28px;border:0;padding:0;background:none}
-header{display:flex;align-items:center;gap:8px;min-height:48px;padding:0 12px;background:var(--panel);border-bottom:1px solid var(--line);font-size:13px;white-space:nowrap}
-header b{margin-right:auto;font-size:15px;overflow:hidden;text-overflow:ellipsis}header b::before{content:"◆ ";color:var(--accent)}
+body{margin:0;height:100vh;height:100dvh;display:flex;flex-direction:column;background:radial-gradient(120% 55% at 50% 100%,color-mix(in srgb,var(--accent) 13%,transparent),transparent 70%),var(--bg);color:var(--ink);font:15px/1.65 Inter,system-ui,-apple-system,sans-serif;-webkit-font-smoothing:antialiased}
+button,summary{font:inherit;color:inherit;cursor:pointer;background:none;border:0;padding:0;-webkit-tap-highlight-color:transparent}
+button:focus-visible,summary:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+svg.icon{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;display:block}
+.tool{width:38px;height:38px;border-radius:50%;display:flex;align-items:center;justify-content:center;flex:none;color:var(--soft)}
+.tool:hover{background:var(--panel);color:var(--ink)}
+header{display:flex;align-items:center;gap:2px;min-height:56px;padding:0 10px 0 16px;white-space:nowrap}
+header>b{margin-right:auto;font-size:16px;font-weight:600;letter-spacing:-.01em;overflow:hidden;text-overflow:ellipsis}
 details{position:relative}summary{list-style:none}summary::-webkit-details-marker{display:none}
-#display{position:absolute;right:0;top:36px;z-index:20;display:flex;gap:8px;align-items:center;padding:10px;border-radius:12px;border:1px solid var(--line);background:var(--panel)}
-#chat{flex:1;min-height:0;overflow-y:auto;padding:16px 12px}
-.column{max-width:820px;margin:0 auto;min-height:100%;display:flex;flex-direction:column;gap:22px}
-.turn,.body{display:flex;flex-direction:column;gap:12px;min-width:0}.turn:last-child:not(:first-child),.turn.live{min-height:calc(100% - 4px)}
+#display{position:absolute;right:-76px;top:46px;z-index:20;width:240px;padding:8px 14px;border-radius:18px;border:1px solid var(--line);background:var(--panel);box-shadow:0 18px 50px #0008;font-size:14px}
+.row{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:42px}
+.row input[type=color]{width:28px;height:28px;border:0;padding:0;background:none}.row input[type=checkbox]{width:17px;height:17px;accent-color:var(--accent)}
+.row button{width:32px;height:32px;border-radius:50%;border:1px solid var(--line)}.row #theme{width:auto;padding:0 12px;border-radius:99px}
+#chat{flex:1;min-height:0;overflow-y:auto;padding:12px 14px}
+.column{max-width:760px;margin:0 auto;min-height:100%;display:flex;flex-direction:column;gap:30px}
+.turn,.body{display:flex;flex-direction:column;gap:14px;min-width:0}.turn:last-child:not(:first-child),.turn.live{min-height:calc(100% - 4px)}
 #chat p{margin:0;align-self:flex-start;max-width:100%;white-space:pre-wrap;overflow-wrap:anywhere}
-#chat p.me{align-self:flex-end;max-width:88%;background:var(--ink);color:var(--bg);border-radius:14px 14px 3px 14px;padding:10px 14px}
-#chat p.step{font:12.5px ui-monospace,monospace;opacity:.6}#chat p.line{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:8px 14px}
-#chat p.err{color:#ff8a80;border:1px solid #d9534f;border-radius:10px;padding:8px 14px}#chat p.quiz button{display:block;margin:8px 0 0;border-radius:99px;text-align:left}
+#chat p.me{align-self:flex-end;max-width:85%;background:color-mix(in srgb,var(--bg),var(--accent) 20%);border-radius:22px 22px 6px 22px;padding:11px 17px}
+#chat p.step{font-size:13px;color:var(--soft)}#chat p.line{background:var(--panel);border-radius:14px;padding:10px 16px}
+#chat p.err{color:#ff9d94;background:color-mix(in srgb,#e5484d 12%,transparent);border-radius:14px;padding:10px 16px}
+#chat p.quiz button{display:block;margin:8px 0 0;padding:8px 16px;border:1px solid var(--line);border-radius:99px;text-align:left}
+#chat p.quiz button:hover{border-color:var(--accent)}
 .katex-display{overflow-x:auto;overflow-y:hidden}
-.card{border:1px solid var(--line);border-radius:14px;overflow:hidden;background:var(--bg)}
-.card header{min-height:36px;padding:0 10px;justify-content:space-between;font-size:12.5px}.card header span{opacity:.7}
-.card header button{font:inherit;color:inherit;background:none;border:1px solid var(--line);border-radius:6px;padding:2px 9px;cursor:pointer}
-.card .stage{position:relative;height:clamp(360px,58vh,520px)}.card iframe{position:absolute;inset:0;width:100%;height:100%;border:0}
-.card .wait{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:12px;opacity:.8;text-align:center;padding:16px}
-.card .wait i{width:34px;height:34px;border-radius:50%;border:3px solid var(--line);border-top-color:var(--accent);animation:spin 1s linear infinite}
+.card{border:1px solid var(--line);border-radius:20px;overflow:hidden;background:var(--bg)}
+.card header{min-height:40px;padding:0 8px 0 16px;justify-content:space-between;font-size:13px;color:var(--soft);border-bottom:1px solid var(--line)}
+.card header button{padding:2px 10px;border-radius:99px}.card header button:hover{background:var(--panel);color:var(--ink)}
+.card .stage{position:relative;height:clamp(380px,calc(100dvh - 305px),540px)}.card iframe{position:absolute;inset:0;width:100%;height:100%;border:0}
+.card .wait{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:14px;color:var(--soft);text-align:center;padding:16px}
+.card .wait i{width:30px;height:30px;border-radius:50%;border:2px solid var(--line);border-top-color:var(--accent);animation:spin .9s linear infinite}
 @keyframes spin{to{transform:rotate(360deg)}}
 .card.big{position:fixed;inset:0;z-index:30;border-radius:0;display:flex;flex-direction:column}.card.big .stage{flex:1;height:auto}
 .surface p{margin:0!important;white-space:normal!important}
-.surface{border:1px solid var(--line);border-radius:14px;padding:12px;background:var(--panel)}.surface.used{opacity:.55;pointer-events:none}
-.surface{--a2ui-color-background:var(--panel);--a2ui-color-on-background:var(--ink);--a2ui-color-surface:var(--bg);--a2ui-color-on-surface:var(--ink);--a2ui-color-primary:var(--accent);--a2ui-color-on-primary:#111;--a2ui-color-secondary:var(--panel);--a2ui-color-on-secondary:var(--ink);--a2ui-color-border:var(--line);--a2ui-color-input:var(--bg);--a2ui-color-on-input:var(--ink)}
-#hello h2{margin:0 0 4px;font-size:22px}#introbox{height:clamp(220px,38vh,340px)}#intro{display:block;width:100%;height:100%}
-#starters{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:14px}#starters button{text-align:left;padding:12px}
-.composer{width:100%;max-width:844px;margin:0 auto;padding:8px 12px 10px}#chips{display:flex;gap:6px;overflow-x:auto;margin-bottom:6px;scrollbar-width:none}#chips button{flex:none;border-radius:99px;padding:4px 11px;font-size:13px}
-#status{font-size:12px;opacity:.65;margin-bottom:4px}
-.box{display:flex;align-items:flex-end;gap:6px;border:1px solid var(--line);border-radius:12px;padding:6px}.box:focus-within{border-color:var(--accent)}
-textarea{flex:1;min-width:0;height:36px;border:0;outline:0;resize:none;background:none;padding:6px;font:inherit;font-size:16px;color:inherit}
-#send{background:var(--accent);border-color:var(--accent);color:var(--bg);font-weight:600}
-.toggles{display:flex;gap:14px;margin-top:6px;font-size:12.5px;opacity:.75}
-.busy .composer{border-top:2px solid var(--accent)}
-@media(max-width:600px){header{gap:4px;padding:0 6px}header b{font-size:13px}header button,header summary{padding:3px 7px;font-size:12px}#chat{padding:12px 8px}.card .stage{height:440px}#starters button{padding:9px;font-size:13px}}
-@media print{header,.composer,.card,#introbox,#starters{display:none!important}body,#chat{display:block;height:auto;overflow:visible;background:#fff;color:#000}#chat p{background:#fff!important;color:#000!important;margin-bottom:8px}.turn{min-height:0!important}}
+.surface{border:1px solid var(--line);border-radius:20px;padding:14px;background:var(--panel)}.surface.used{opacity:.55;pointer-events:none}
+.surface{--a2ui-color-background:var(--panel);--a2ui-color-on-background:var(--ink);--a2ui-color-surface:var(--bg);--a2ui-color-on-surface:var(--ink);--a2ui-color-primary:var(--accent);--a2ui-color-on-primary:#04112b;--a2ui-color-secondary:var(--panel);--a2ui-color-on-secondary:var(--ink);--a2ui-color-border:var(--line);--a2ui-color-input:var(--bg);--a2ui-color-on-input:var(--ink)}
+#hello{margin:auto 0;padding-bottom:6vh;text-align:center}
+#hello .mark{width:40px;height:40px;margin:0 auto 14px;display:block;fill:var(--accent)}
+#hello h2{margin:0 0 6px;font-size:clamp(25px,6vw,34px);font-weight:600;letter-spacing:-.025em;line-height:1.2;background:linear-gradient(100deg,var(--ink) 35%,var(--accent));-webkit-background-clip:text;background-clip:text;color:transparent}
+#hello>span{color:var(--soft)}
+#starters{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:28px;text-align:left;transition:opacity .35s,transform .35s}
+#starters.swap{opacity:0;transform:translateY(6px)}
+#starters button{display:flex;flex-direction:column;gap:4px;min-height:104px;padding:13px 12px;border:1px solid var(--line);border-radius:18px;background:var(--panel);text-align:left;line-height:1.4}
+#starters button:hover{border-color:var(--accent)}#starters b{font-size:14px;font-weight:600}#starters small{font-size:12.5px;color:var(--soft)}
+.composer{width:100%;max-width:784px;margin:0 auto;padding:6px 12px max(12px,env(safe-area-inset-bottom))}
+#chips{display:flex;gap:8px;overflow-x:auto;margin-bottom:8px;scrollbar-width:none}.fresh #chips{display:none}
+#chips button{flex:none;border:1px solid var(--line);border-radius:99px;padding:4px 14px;font-size:13px;color:var(--soft)}#chips button:hover{color:var(--ink);border-color:var(--accent)}
+#status{font-size:12.5px;color:var(--soft);margin:0 8px 6px}#status:empty{display:none}
+.box{border:1px solid var(--line);border-radius:28px;background:var(--panel);display:flex;align-items:flex-end;gap:4px;padding:7px;box-shadow:0 8px 30px #0005;transition:border-color .2s}
+.box:focus-within{border-color:color-mix(in srgb,var(--accent) 55%,transparent)}
+textarea{display:block;flex:1;min-width:0;height:38px;max-height:160px;border:0;outline:0;resize:none;background:none;padding:7px 6px;font:inherit;font-size:16px;line-height:24px;color:inherit}
+textarea::placeholder{color:var(--soft)}
+#send{width:38px;height:38px;border-radius:50%;display:flex;align-items:center;justify-content:center;background:var(--accent);color:#fff;transition:opacity .2s,transform .1s}
+#send:active{transform:scale(.93)}#send:disabled{opacity:.3;cursor:default}
+.busy .box{border-color:color-mix(in srgb,var(--accent) 55%,transparent)}
+@media(max-width:600px){#chat{padding:10px 10px}.card .stage{height:clamp(400px,calc(100dvh - 280px),560px)}#chat p.me{max-width:90%}}
+@media(prefers-reduced-motion:reduce){#starters{transition:none}}
+@media print{header,.composer,.card,#starters{display:none!important}body,#chat{display:block;height:auto;overflow:visible;background:#fff;color:#000}#chat p{background:#fff!important;color:#000!important;margin-bottom:8px}.turn{min-height:0!important}}
 </style>
-<header><b>Chalkboard tutor</b>
-  <details><summary>Display</summary><div id="display"><button id="theme">Light / dark</button><input id="bg" type="color" value="#0d1015" title="Background"><input id="ink" type="color" value="#e8ecf1" title="Text"><input id="accent" type="color" value="#ff7a33" title="Highlight"><button id="out" title="Zoom out">−</button><button id="in" title="Zoom in">+</button></div></details>
-  <button id="save">Save notes</button><button onclick="location.reload()">New lesson</button></header>
+<body class="fresh">
+<header><b>Chalkboard</b>
+  <details><summary class="tool" title="Settings" aria-label="Settings"><svg class="icon" viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg></summary>
+    <div id="display">
+      <label class="row">Read answers aloud<input id="aloud" type="checkbox"></label>
+      <label class="row">Check drawings<input id="check" type="checkbox" checked></label>
+      <div class="row">Theme<button id="theme">Light / dark</button></div>
+      <label class="row">Background<input id="bg" type="color" value="#06080d"></label>
+      <label class="row">Text<input id="ink" type="color" value="#e8edf7"></label>
+      <label class="row">Highlight<input id="accent" type="color" value="#4c8dff"></label>
+      <div class="row">Size<span><button id="out" title="Smaller">−</button> <button id="in" title="Larger">+</button></span></div>
+    </div></details>
+  <button class="tool" id="save" title="Save notes" aria-label="Save notes"><svg class="icon" viewBox="0 0 24 24"><path d="M12 4v11M7 11l5 5 5-5M5 20h14"/></svg></button>
+  <button class="tool" onclick="location.reload()" title="New lesson" aria-label="New lesson"><svg class="icon" viewBox="0 0 24 24"><path d="M11 5H6a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-5M17.500 3.500a2.100 2.100 0 0 1 3 3L12 15l-4 1 1-4z"/></svg></button></header>
 <main id="chat"><div class="column" id="column">
-  <div id="hello"><div id="introbox"><canvas id="intro" role="img" aria-label="Diagrams being drawn and simulated"></canvas></div>
-    <h2>What shall we learn?</h2>Ask a question, or start with one of these.<div id="starters"></div></div>
+  <div id="hello"><svg class="mark" viewBox="0 0 24 24"><path d="M12 1c.8 6 5 10.200 11 11-6 .8-10.200 5-11 11-.8-6-5-10.200-11-11C7 11.200 11.200 7 12 1z"/></svg>
+    <h2>What shall we learn?</h2><span>Ask anything, or pick an idea.</span><div id="starters"></div></div>
 </div></main>
-<div class="composer"><div id="chips"></div><div id="status">Loading…</div>
-  <div class="box"><label title="Attach a picture"><input id="file" type="file" accept="image/*" hidden>📎</label>
-    <textarea id="text" rows="1" placeholder="Ask anything…"></textarea><button id="mic" title="Speak">🎤</button><button id="send">Send</button></div>
-  <div class="toggles"><label><input id="aloud" type="checkbox"> Read aloud</label><label><input id="check" type="checkbox" checked> Check drawings</label></div>
+<div class="composer"><div id="chips"></div><div id="status"></div>
+  <div class="box"><label class="tool" title="Attach a picture"><input id="file" type="file" accept="image/*" hidden><svg class="icon" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></label>
+    <textarea id="text" rows="1" placeholder="Ask anything…"></textarea>
+    <button id="send" title="Send" aria-label="Send" disabled><svg class="icon" viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></svg></button></div>
 </div>
 <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
 <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/mhchem.min.js"></script>
 <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js"></script>
 <script src="/ui.bundle.js"></script>
 <script>
-const $ = id => document.getElementById(id), status = s => $('status').textContent = s;
+const $ = id => document.getElementById(id), status = s => $('status').textContent = s === 'Ready' ? '' : s;
 const make = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; return e; };
 const session = String(Date.now()) + Math.random(), queue = [], cards = [], LIVE = 4;
 let busy = false, zoom = 1, fixes = 0;
@@ -133,7 +163,7 @@ function say(text) {
 }
 function newTurn(shown, hidden) {
   if (hidden) return {box: make('div'), slot: make('div'), body: make('div')};   // a repair: change the drawing only
-  $('hello')?.remove();
+  $('hello')?.remove(); document.body.classList.remove('fresh');
   const box = make('div', 'turn live'), me = make('p', 'me', shown), slot = make('div'), body = make('div', 'body');
   box.append(me, slot, body); $('column').querySelector('.live')?.classList.remove('live'); $('column').append(box);
   $('chat').scrollTop += box.getBoundingClientRect().top - $('chat').getBoundingClientRect().top - 8;   // read from the question down
@@ -231,38 +261,61 @@ async function submit() {
   const f = $('file').files[0], text = $('text').value.trim() || (f ? 'Please look at this.' : '');
   if (!text) return;
   fixes = 0; $('text').value = '';
-  if (!f) return ask(text);
-  $('file').value = '';
+  if (!f) { sized(); return ask(text); }
+  $('file').value = ''; sized();
   try { ask(text, {image: await shrink(f)}); } catch (e) { status('That picture could not be opened'); }
 }
+const IDEAS = [
+  ['Torsion', 'Twist a steel shaft', 'Show a solid steel shaft twisting in 3D under torque, then teach me.'],
+  ['Circuits', 'Series and parallel', 'Draw a series and parallel circuit with a switch and moving current, then teach me.'],
+  ['Projectile', 'How does g change it?', 'Show a projectile launched at an angle, let me change g, then teach me.'],
+  ['Molecules', 'Why is methane 109.5°?', 'Show a methane molecule in 3D and explain its bond angles.'],
+  ['Reactions', 'Methane burning', 'Show methane burning in oxygen, then teach me.'],
+  ['Waves', 'Two waves interfering', 'Show two waves interfering and teach me.'],
+  ['Pendulum', 'What sets the period?', 'Show a swinging pendulum where I can change its length, then teach me.'],
+  ['Optics', 'Light through a lens', 'Draw rays passing through a convex lens that I can move, then teach me.'],
+  ['Calculus', 'See a derivative', 'Draw a curve with a tangent line sliding along it, then teach me the derivative.'],
+  ['Trigonometry', 'Unit circle to sine', 'Draw the unit circle producing a sine wave, then teach me.'],
+  ['Levers', 'Balance a beam', 'Show a beam on a pivot with weights I can move, then teach me moments.'],
+  ['Orbits', 'Why planets stay up', 'Show a planet orbiting a star where I can change its speed, then teach me.'],
+  ['Engines', 'Piston and crank', 'Show a piston driving a crankshaft in 3D, then teach me.'],
+  ['Gas laws', 'Squeeze a gas', 'Show gas particles in a piston where I change the volume, then teach me.'],
+  ['Pick a topic', 'Build my own lesson', 'Use show_ui to make a panel where I choose a topic, set a difficulty with a slider and press a button to start.']];
+let deck = [];
+function deal() {                      // three at a time, shuffled; every idea shows before any repeats
+  if (deck.length < 3) deck = [...IDEAS].sort(() => Math.random() - 0.5);
+  $('starters')?.replaceChildren(...deck.splice(0, 3).map(([title, line, ask_]) => {
+    const b = make('button'); b.append(make('b', '', title), make('small', '', line));
+    b.onclick = () => { fixes = 0; ask(ask_, {shown: title + ': ' + line}); }; return b;
+  }));
+}
+let resting = 0;                       // do not swap the cards from under a finger or pointer
+for (const type of ['pointerdown', 'pointermove', 'focusin']) $('starters').addEventListener(type, () => resting = Date.now() + 4000);
+const dealer = setInterval(() => {
+  const row = $('starters'); if (!row) return clearInterval(dealer);
+  if (document.hidden || Date.now() < resting) return;
+  row.classList.add('swap'); setTimeout(() => { deal(); row.classList.remove('swap'); }, 350);
+}, 6000);
+deal();
 for (const [name, text] of [
-  ['Torsion', 'Show a solid steel shaft twisting in 3D under torque, then teach me.'],
-  ['Circuit', 'Draw a series and parallel circuit with a switch and moving current, then teach me.'],
-  ['Projectile', 'Show a projectile launched at an angle, then teach me.'],
-  ['Molecule', 'Show a methane molecule in 3D and explain its bond angles.'],
-  ['Reaction', 'Show methane burning in oxygen, then teach me.'],
-  ['Waves', 'Show two waves interfering and teach me.'],
   ['Explain simpler', 'Explain that again more simply.'],
   ['Next step', 'Go to the next step.'],
   ['Quiz me', 'Give me one quiz question on what we just did.'],
   ['Check what I did', 'Look at my current settings and explain what is happening.'],
-  ['Practice', 'Give me a similar exam-style question to try.'],
-  ['Try a panel', 'Use show_ui to make a panel where I choose a topic, set a difficulty with a slider and press a button to start.']]) {
-  const b = make('button', 'plain', name); b.onclick = () => { fixes = 0; ask(text, {shown: name}); }; $(/^(Show|Draw)/.test(text) ? 'starters' : 'chips').append(b);
+  ['Practice', 'Give me a similar exam-style question to try.']]) {
+  const b = make('button', '', name); b.onclick = () => { fixes = 0; ask(text, {shown: name}); }; $('chips').append(b);
 }
+function sized() {                     // the box grows with the words; the arrow wakes when there is something to send
+  const t = $('text'); t.style.height = 'auto'; t.style.height = Math.min(160, t.scrollHeight) + 'px';
+  $('send').disabled = !t.value.trim() && !$('file').files.length;
+}
+$('text').oninput = sized;
 $('send').onclick = submit; $('text').onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); submit(); } };
-$('file').onchange = () => status($('file').files[0] ? 'Picture attached: ' + $('file').files[0].name : 'Ready');
+$('file').onchange = () => { status($('file').files[0] ? 'Picture attached: ' + $('file').files[0].name : 'Ready'); sized(); };
 $('theme').onclick = () => {
-  const dark = $('bg').value === '#0d1015';
-  $('bg').value = dark ? '#f4f5f7' : '#0d1015'; $('ink').value = dark ? '#14181f' : '#e8ecf1'; $('accent').value = dark ? '#d94f0a' : '#ff7a33';
+  const dark = $('bg').value === '#06080d';
+  $('bg').value = dark ? '#f7f9fc' : '#06080d'; $('ink').value = dark ? '#0f172a' : '#e8edf7'; $('accent').value = dark ? '#2563eb' : '#4c8dff';
   document.documentElement.style.colorScheme = dark ? 'light' : 'dark'; look();
-};
-$('mic').onclick = () => {
-  const Rec = window.SpeechRecognition || window.webkitSpeechRecognition;
-  if (!Rec) return status('Speaking needs Chrome or Edge');
-  speechSynthesis.cancel(); const r = new Rec();
-  r.onresult = e => ask(e.results[0][0].transcript); r.onerror = e => status('Microphone: ' + e.error);
-  r.start(); status('Listening…');
 };
 $('aloud').onchange = () => speechSynthesis.cancel();
 for (const k of ['bg','ink','accent']) $(k).oninput = look;
@@ -270,73 +323,4 @@ $('in').onclick = () => { zoom = Math.min(2, zoom + 0.2); look(); };
 $('out').onclick = () => { zoom = Math.max(0.6, zoom - 0.2); look(); };
 $('save').onclick = () => print();
 look(); status('Ready');
-</script>
-<script>
-(() => {   // opening animation: diagrams draw themselves, then move
-  const cv = document.getElementById('intro'), g = cv.getContext('2d'), P = Math.PI;
-  const path = (f, n = 80) => Array.from({length: n + 1}, (_, i) => f(i / n));
-  const arc = (x, y, r, a = 0, b = 2 * P) => path(u => [x + r * Math.cos(a + (b - a) * u), y + r * Math.sin(a + (b - a) * u)], 48);
-  const loop = u => { let d = u % 1 * 1200; return d < 400 ? [100 + d, 90] : d < 600 ? [500, 90 + d - 400] : d < 1000 ? [500 - (d - 600), 290] : [100, 290 - (d - 1000)]; };
-  const scenes = [
-    {name: 'Physics · projectile motion',
-     lines: [[[[40,300],[560,300]]], [[[60,300],[60,60]]], [path(u => [60 + 460 * u, 300 - 760 * u * (1 - u)]), 1],
-       [[[60,300],[107,223],[94,229],[107,223],[108,237]], 1], [arc(60, 300, 40, -1.03, 0)]],
-     text: [['θ',106,285], ['v₀',74,226], ['maximum height',232,95], ['range',270,325]],
-     move: s => ({dots: [(u => [60 + 460 * u, 300 - 760 * u * (1 - u)])(s * .45 % 1)]})},
-    {name: 'Mathematics · the sine wave',
-     lines: [[arc(130, 180, 80)], [[[250,180],[575,180]]], [[[250,80],[250,280]]], [path(u => [250 + 320 * u, 180 - 80 * Math.sin(4 * P * u)]), 1]],
-     text: [['unit circle',95,292], ['y = sin x',390,75]],
-     move: s => { const q = s * 2.2, a = [130 + 80 * Math.cos(q), 180 - 80 * Math.sin(q)], b = [250 + 320 * (q % (4 * P)) / (4 * P), a[1]];
-       return {dots: [a, b], links: [[[130,180], a], [a, b]]}; }},
-    {name: 'Engineering · electric circuit',
-     lines: [[[[100,90],[285,90]]], [[[285,60],[285,120]], 1], [[[305,75],[305,105]], 1], [[[305,90],[500,90],[500,150]]],
-       [[[500,150],[518,160],[482,176],[518,192],[482,208],[518,222],[500,232]], 1], [[[500,232],[500,290],[100,290],[100,90]]]],
-     text: [['battery',268,45], ['resistor',528,196], ['current flow',255,275]],
-     move: s => ({dots: path(i => loop(i + s * .12), 16).slice(1)})},
-    {name: 'Chemistry · water molecule',
-     lines: [[arc(300, 140, 52), 1], [arc(200, 250, 32)], [arc(400, 250, 32)], [[[265,178],[222,226]]], [[[335,178],[378,226]]], [arc(300, 140, 85, P / 4, 3 * P / 4)]],
-     text: [['O',292,147], ['H',193,257], ['H',393,257], ['104°',282,248]],
-     move: s => { const u = (Math.sin(s * 3) + 1) / 2; return {dots: [[265 - 43 * u, 178 + 48 * u], [335 + 43 * u, 178 + 48 * u]]}; }}];
-  const length = p => p.slice(1).reduce((n, b, i) => n + Math.hypot(b[0] - p[i][0], b[1] - p[i][1]), 0);
-  const calm = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-  let start = null;
-  function frame(now) {
-    if (!cv.isConnected) return;                        // stop once the chat starts
-    requestAnimationFrame(frame);
-    const w = cv.clientWidth, h = cv.clientHeight, d = window.devicePixelRatio || 1;
-    if (cv.width !== Math.round(w * d) || cv.height !== Math.round(h * d)) { cv.width = Math.round(w * d); cv.height = Math.round(h * d); }
-    start ??= now;
-    const t = (now - start) / 1000, scene = scenes[calm ? 0 : Math.floor(t / 7) % scenes.length], s = calm ? 4 : t % 7;
-    const css = getComputedStyle(document.documentElement), ink = css.getPropertyValue('--ink').trim(), hot = css.getPropertyValue('--accent').trim();
-    const k = Math.min(w / 640, h / 480, 1.5), done = Math.min(1, s / 3);
-    g.setTransform(d, 0, 0, d, 0, 0); g.clearRect(0, 0, w, h);
-    g.translate((w - 600 * k) / 2, (h - 360 * k) / 2); g.scale(k, k);
-    g.fillStyle = ink; g.textAlign = 'center'; g.globalAlpha = 1;
-    g.font = '600 24px system-ui'; g.fillText('Ask a question and watch it come to life', 300, -22);
-    g.font = '15px system-ui'; g.globalAlpha = .65;
-    g.fillText(document.body.classList.contains('busy') ? 'Preparing your simulation…' : (done < 1 ? 'Drawing  ' : 'Simulating  ') + scene.name, 300, 385);
-    const fade = calm ? 1 : Math.min(1, (7 - s) / .6);
-    let left = done * scene.lines.reduce((n, l) => n + length(l[0]), 0), tip;
-    g.lineCap = g.lineJoin = 'round';
-    for (const [p, accent] of scene.lines) {
-      if (left <= 0) break;
-      g.beginPath(); g.moveTo(...p[0]);
-      for (let i = 1; i < p.length && left > 0; i++) {
-        const a = p[i - 1], b = p[i], n = Math.hypot(b[0] - a[0], b[1] - a[1]), f = n ? Math.min(1, left / n) : 1;
-        tip = [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f]; g.lineTo(...tip); left -= n;
-      }
-      g.globalAlpha = fade * (accent ? 1 : .6); g.strokeStyle = accent ? hot : ink; g.lineWidth = accent ? 3.5 : 2; g.stroke();
-    }
-    const dot = (p, r) => { g.beginPath(); g.arc(p[0], p[1], r, 0, 2 * P); g.fillStyle = hot; g.fill(); };
-    g.globalAlpha = fade;
-    if (done < 1) return tip && dot(tip, 5);
-    const m = scene.move(s - 3);
-    g.setLineDash([5, 5]); g.strokeStyle = hot; g.lineWidth = 1.5;
-    for (const [a, b] of m.links || []) { g.beginPath(); g.moveTo(...a); g.lineTo(...b); g.stroke(); }
-    g.setLineDash([]); m.dots.forEach(p => dot(p, 6));
-    g.globalAlpha = fade * Math.min(1, (s - 3) / .5); g.fillStyle = ink; g.textAlign = 'left'; g.font = '17px system-ui';
-    for (const [words, x, y] of scene.text) g.fillText(words, x, y);
-  }
-  requestAnimationFrame(frame);
-})();
 </script>
