@@ -38,14 +38,11 @@ details{position:relative}summary{list-style:none}summary::-webkit-details-marke
 .surface p{margin:0!important;white-space:normal!important}
 .surface{border:1px solid var(--line);border-radius:20px;padding:14px;background:var(--panel)}.surface.used{opacity:.55;pointer-events:none}
 .surface{--a2ui-color-background:var(--panel);--a2ui-color-on-background:var(--ink);--a2ui-color-surface:var(--bg);--a2ui-color-on-surface:var(--ink);--a2ui-color-primary:var(--accent);--a2ui-color-on-primary:#04112b;--a2ui-color-secondary:var(--panel);--a2ui-color-on-secondary:var(--ink);--a2ui-color-border:var(--line);--a2ui-color-input:var(--bg);--a2ui-color-on-input:var(--ink)}
-#hello{margin:auto 0;padding-bottom:6vh;text-align:center}
-#hello .mark{width:40px;height:40px;margin:0 auto 14px;display:block;fill:var(--accent)}
-#hello h2{margin:0 0 6px;font-size:clamp(25px,6vw,34px);font-weight:600;letter-spacing:-.025em;line-height:1.2;background:linear-gradient(100deg,var(--ink) 35%,var(--accent));-webkit-background-clip:text;background-clip:text;color:transparent}
-#hello>span{color:var(--soft)}
-#starters{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:28px;text-align:left;transition:opacity .35s,transform .35s}
+#hello{margin:auto 0}#intro{display:block;width:100%;height:clamp(240px,52vh,480px)}
+#starters{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-bottom:8px;transition:opacity .35s,transform .35s}
 #starters.swap{opacity:0;transform:translateY(6px)}
-#starters button{display:flex;flex-direction:column;gap:4px;min-height:104px;padding:13px 12px;border:1px solid var(--line);border-radius:18px;background:var(--panel);text-align:left;line-height:1.4}
-#starters button:hover{border-color:var(--accent)}#starters b{font-size:14px;font-weight:600}#starters small{font-size:12.5px;color:var(--soft)}
+#starters button{display:flex;flex-direction:column;justify-content:flex-start;gap:2px;height:82px;overflow:hidden;padding:9px 11px;border:1px solid var(--line);border-radius:16px;background:var(--panel);text-align:left;line-height:1.35}
+#starters button:hover{border-color:var(--accent)}#starters b{font-size:13.5px;font-weight:600}#starters small{font-size:12px;color:var(--soft)}
 .composer{width:100%;max-width:784px;margin:0 auto;padding:6px 12px max(12px,env(safe-area-inset-bottom))}
 #chips{display:flex;gap:8px;overflow-x:auto;margin-bottom:8px;scrollbar-width:none}.fresh #chips{display:none}
 #chips button{flex:none;border:1px solid var(--line);border-radius:99px;padding:4px 14px;font-size:13px;color:var(--soft)}#chips button:hover{color:var(--ink);border-color:var(--accent)}
@@ -59,7 +56,7 @@ textarea::placeholder{color:var(--soft)}
 .busy .box{border-color:color-mix(in srgb,var(--accent) 55%,transparent)}
 @media(max-width:600px){#chat{padding:10px 10px}.card .stage{height:clamp(400px,calc(100dvh - 280px),560px)}#chat p.me{max-width:90%}}
 @media(prefers-reduced-motion:reduce){#starters{transition:none}}
-@media print{header,.composer,.card,#starters{display:none!important}body,#chat{display:block;height:auto;overflow:visible;background:#fff;color:#000}#chat p{background:#fff!important;color:#000!important;margin-bottom:8px}.turn{min-height:0!important}}
+@media print{header,.composer,.card,#hello{display:none!important}body,#chat{display:block;height:auto;overflow:visible;background:#fff;color:#000}#chat p{background:#fff!important;color:#000!important;margin-bottom:8px}.turn{min-height:0!important}}
 </style>
 <body class="fresh">
 <header><b>Chalkboard</b>
@@ -76,10 +73,9 @@ textarea::placeholder{color:var(--soft)}
   <button class="tool" id="save" title="Save notes" aria-label="Save notes"><svg class="icon" viewBox="0 0 24 24"><path d="M12 4v11M7 11l5 5 5-5M5 20h14"/></svg></button>
   <button class="tool" onclick="location.reload()" title="New lesson" aria-label="New lesson"><svg class="icon" viewBox="0 0 24 24"><path d="M11 5H6a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-5M17.500 3.500a2.100 2.100 0 0 1 3 3L12 15l-4 1 1-4z"/></svg></button></header>
 <main id="chat"><div class="column" id="column">
-  <div id="hello"><svg class="mark" viewBox="0 0 24 24"><path d="M12 1c.8 6 5 10.200 11 11-6 .8-10.200 5-11 11-.8-6-5-10.200-11-11C7 11.200 11.200 7 12 1z"/></svg>
-    <h2>What shall we learn?</h2><span>Ask anything, or pick an idea.</span><div id="starters"></div></div>
+  <div id="hello"><canvas id="intro" role="img" aria-label="Diagrams being drawn and simulated"></canvas></div>
 </div></main>
-<div class="composer"><div id="chips"></div><div id="status"></div>
+<div class="composer"><div id="starters"></div><div id="chips"></div><div id="status"></div>
   <div class="box"><label class="tool" title="Attach a picture"><input id="file" type="file" accept="image/*" hidden><svg class="icon" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></label>
     <textarea id="text" rows="1" placeholder="Ask anything…"></textarea>
     <button id="send" title="Send" aria-label="Send" disabled><svg class="icon" viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></svg></button></div>
@@ -163,7 +159,7 @@ function say(text) {
 }
 function newTurn(shown, hidden) {
   if (hidden) return {box: make('div'), slot: make('div'), body: make('div')};   // a repair: change the drawing only
-  $('hello')?.remove(); document.body.classList.remove('fresh');
+  $('hello')?.remove(); $('starters')?.remove(); document.body.classList.remove('fresh');
   const box = make('div', 'turn live'), me = make('p', 'me', shown), slot = make('div'), body = make('div', 'body');
   box.append(me, slot, body); $('column').querySelector('.live')?.classList.remove('live'); $('column').append(box);
   $('chat').scrollTop += box.getBoundingClientRect().top - $('chat').getBoundingClientRect().top - 8;   // read from the question down
@@ -323,4 +319,73 @@ $('in').onclick = () => { zoom = Math.min(2, zoom + 0.2); look(); };
 $('out').onclick = () => { zoom = Math.max(0.6, zoom - 0.2); look(); };
 $('save').onclick = () => print();
 look(); status('Ready');
+</script>
+<script>
+(() => {   // opening animation: diagrams draw themselves, then move
+  const cv = document.getElementById('intro'), g = cv.getContext('2d'), P = Math.PI;
+  const path = (f, n = 80) => Array.from({length: n + 1}, (_, i) => f(i / n));
+  const arc = (x, y, r, a = 0, b = 2 * P) => path(u => [x + r * Math.cos(a + (b - a) * u), y + r * Math.sin(a + (b - a) * u)], 48);
+  const loop = u => { let d = u % 1 * 1200; return d < 400 ? [100 + d, 90] : d < 600 ? [500, 90 + d - 400] : d < 1000 ? [500 - (d - 600), 290] : [100, 290 - (d - 1000)]; };
+  const scenes = [
+    {name: 'Physics · projectile motion',
+     lines: [[[[40,300],[560,300]]], [[[60,300],[60,60]]], [path(u => [60 + 460 * u, 300 - 760 * u * (1 - u)]), 1],
+       [[[60,300],[107,223],[94,229],[107,223],[108,237]], 1], [arc(60, 300, 40, -1.03, 0)]],
+     text: [['θ',106,285], ['v₀',74,226], ['maximum height',232,95], ['range',270,325]],
+     move: s => ({dots: [(u => [60 + 460 * u, 300 - 760 * u * (1 - u)])(s * .45 % 1)]})},
+    {name: 'Mathematics · the sine wave',
+     lines: [[arc(130, 180, 80)], [[[250,180],[575,180]]], [[[250,80],[250,280]]], [path(u => [250 + 320 * u, 180 - 80 * Math.sin(4 * P * u)]), 1]],
+     text: [['unit circle',95,292], ['y = sin x',390,75]],
+     move: s => { const q = s * 2.2, a = [130 + 80 * Math.cos(q), 180 - 80 * Math.sin(q)], b = [250 + 320 * (q % (4 * P)) / (4 * P), a[1]];
+       return {dots: [a, b], links: [[[130,180], a], [a, b]]}; }},
+    {name: 'Engineering · electric circuit',
+     lines: [[[[100,90],[285,90]]], [[[285,60],[285,120]], 1], [[[305,75],[305,105]], 1], [[[305,90],[500,90],[500,150]]],
+       [[[500,150],[518,160],[482,176],[518,192],[482,208],[518,222],[500,232]], 1], [[[500,232],[500,290],[100,290],[100,90]]]],
+     text: [['battery',268,45], ['resistor',528,196], ['current flow',255,275]],
+     move: s => ({dots: path(i => loop(i + s * .12), 16).slice(1)})},
+    {name: 'Chemistry · water molecule',
+     lines: [[arc(300, 140, 52), 1], [arc(200, 250, 32)], [arc(400, 250, 32)], [[[265,178],[222,226]]], [[[335,178],[378,226]]], [arc(300, 140, 85, P / 4, 3 * P / 4)]],
+     text: [['O',292,147], ['H',193,257], ['H',393,257], ['104°',282,248]],
+     move: s => { const u = (Math.sin(s * 3) + 1) / 2; return {dots: [[265 - 43 * u, 178 + 48 * u], [335 + 43 * u, 178 + 48 * u]]}; }}];
+  const length = p => p.slice(1).reduce((n, b, i) => n + Math.hypot(b[0] - p[i][0], b[1] - p[i][1]), 0);
+  const calm = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+  let start = null;
+  function frame(now) {
+    if (!cv.isConnected) return;                        // stop once the chat starts
+    requestAnimationFrame(frame);
+    const w = cv.clientWidth, h = cv.clientHeight, d = window.devicePixelRatio || 1;
+    if (cv.width !== Math.round(w * d) || cv.height !== Math.round(h * d)) { cv.width = Math.round(w * d); cv.height = Math.round(h * d); }
+    start ??= now;
+    const t = (now - start) / 1000, scene = scenes[calm ? 0 : Math.floor(t / 7) % scenes.length], s = calm ? 4 : t % 7;
+    const css = getComputedStyle(document.documentElement), ink = css.getPropertyValue('--ink').trim(), hot = css.getPropertyValue('--accent').trim();
+    const k = Math.min(w / 610, h / 450, 1.5), done = Math.min(1, s / 3);
+    g.setTransform(d, 0, 0, d, 0, 0); g.clearRect(0, 0, w, h);
+    g.translate((w - 600 * k) / 2, (h - 360 * k) / 2); g.scale(k, k);
+    g.fillStyle = ink; g.textAlign = 'center'; g.globalAlpha = 1;
+    g.font = '600 24px system-ui'; g.fillText('Ask a question and watch it come to life', 300, -22);
+    g.font = '15px system-ui'; g.globalAlpha = .65;
+    g.fillText(document.body.classList.contains('busy') ? 'Preparing your simulation…' : (done < 1 ? 'Drawing  ' : 'Simulating  ') + scene.name, 300, 385);
+    const fade = calm ? 1 : Math.min(1, (7 - s) / .6);
+    let left = done * scene.lines.reduce((n, l) => n + length(l[0]), 0), tip;
+    g.lineCap = g.lineJoin = 'round';
+    for (const [p, accent] of scene.lines) {
+      if (left <= 0) break;
+      g.beginPath(); g.moveTo(...p[0]);
+      for (let i = 1; i < p.length && left > 0; i++) {
+        const a = p[i - 1], b = p[i], n = Math.hypot(b[0] - a[0], b[1] - a[1]), f = n ? Math.min(1, left / n) : 1;
+        tip = [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f]; g.lineTo(...tip); left -= n;
+      }
+      g.globalAlpha = fade * (accent ? 1 : .6); g.strokeStyle = accent ? hot : ink; g.lineWidth = accent ? 3.5 : 2; g.stroke();
+    }
+    const dot = (p, r) => { g.beginPath(); g.arc(p[0], p[1], r, 0, 2 * P); g.fillStyle = hot; g.fill(); };
+    g.globalAlpha = fade;
+    if (done < 1) return tip && dot(tip, 5);
+    const m = scene.move(s - 3);
+    g.setLineDash([5, 5]); g.strokeStyle = hot; g.lineWidth = 1.5;
+    for (const [a, b] of m.links || []) { g.beginPath(); g.moveTo(...a); g.lineTo(...b); g.stroke(); }
+    g.setLineDash([]); m.dots.forEach(p => dot(p, 6));
+    g.globalAlpha = fade * Math.min(1, (s - 3) / .5); g.fillStyle = ink; g.textAlign = 'left'; g.font = '17px system-ui';
+    for (const [words, x, y] of scene.text) g.fillText(words, x, y);
+  }
+  requestAnimationFrame(frame);
+})();
 </script>
