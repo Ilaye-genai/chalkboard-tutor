@@ -99,6 +99,24 @@ def write_board(lines: list[str]) -> str:
 
 current = ContextVar("current")
 
+async def draw(brief):
+    """One reply from the illustrator. Streamed, so a long wait does not end in an empty
+    reply, and tried again if DeepSeek drops it or sends nothing."""
+    problem = "DeepSeek sent an empty reply"
+    for attempt in range(3):
+        try:
+            messages = [("system", rules()), ("user", brief)]
+            text = "".join([chunk.content async for chunk in model(True).astream(messages)
+                            if isinstance(chunk.content, str)])
+            if text.strip():
+                return text
+        except Exception as error:
+            traceback.print_exc()
+            problem = f"{type(error).__name__}: {error}"
+        if attempt < 2:
+            await asyncio.sleep(2 * (attempt + 1))
+    raise RuntimeError(problem)
+
 async def illustrate(request, view, question, session, out):
     """The illustrator agent: draws while the tutor keeps teaching."""
     send = lambda kind, data: out.put_nowait({"type": kind, "data": data})
@@ -110,8 +128,7 @@ async def illustrate(request, view, question, session, out):
         brief += "\n\nCurrent simulation (edit it if relevant):\n" + previous["html"]
     try:
         for attempt in range(2):
-            reply = await model(True).ainvoke([("system", rules()), ("user", brief)])
-            html = clean(reply.content)
+            html = clean(await draw(brief))
             missing = broken(html.replace(LIBS, ""), view) if html else ["no complete HTML"]
             if not missing:
                 break
