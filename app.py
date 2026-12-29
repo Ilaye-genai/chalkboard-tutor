@@ -1,6 +1,9 @@
-# Text-only tutor. Run: uvicorn app:app --port 8000
-import asyncio, json, os, re, traceback
+# Chat tutor. AG-UI streams the run, A2UI draws panels. Run: uvicorn app:app --port 8000
+import asyncio, json, os, re, traceback, uuid
 from dotenv import load_dotenv
+from ag_ui.core import (CustomEvent, RunAgentInput, RunErrorEvent, RunFinishedEvent, RunStartedEvent,
+                        TextMessageContentEvent, TextMessageEndEvent, TextMessageStartEvent)
+from ag_ui.encoder import EventEncoder
 from deepagents import create_deep_agent
 from e2b import Sandbox
 from fastapi import FastAPI
@@ -36,6 +39,11 @@ control_simulation to move sliders or highlight parts, and ask the student to tr
 Do not redraw when operating the controls is enough.
 The illustrator draws in the background, so solve straight away after calling it.
 Never pause the simulation unless the student asks.
+The chat shows the question, then the drawing, then your working. So when a drawing helps, call
+the show tool BEFORE writing any words. Greetings and questions with nothing to see get no drawing.
+When the student should choose, type, tick or set values (a short answer, inputs for a calculation,
+a self-check, what to study next), call show_ui to give them real controls instead of asking them to
+type. Then stop and wait; their answer arrives as their next message.
 Check numbers with run_python. If any tool returns an error, fix the cause and
 call it again (at most 3 tries). Never use markdown. One short step per board line,
 and never draw diagrams with text characters. Teach one step, then ask the student a question."""
@@ -123,7 +131,7 @@ async def show_simulation(request: str, view: Literal["2d", "3d"]) -> str:
     graphs, waves, plane geometry) and "3d" only when depth matters (solids, torsion, machines,
     orbits, fields in space, anatomy). If the student asks for 2D or 3D, obey them."""
     out, tasks, question, session = current.get()
-    out.put_nowait({"type": "status", "data": "Illustrator is drawing while I solve…"})
+    out.put_nowait({"type": "drawing", "data": "Illustrator is drawing while I solve…"})
     tasks.append(asyncio.create_task(illustrate(request, view, question, session, out), context=Context()))
     return "The illustrator has started. Solve now; do not wait for it or operate it in this turn."
 
@@ -148,8 +156,58 @@ def control_simulation(actions: list[str]) -> str:
     get_stream_writer()({"type": "control", "data": actions})
     return "Done on screen."
 
+CATALOG = "https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"
+NEEDS = {"Text": ["text"], "Row": ["children"], "Column": ["children"], "List": ["children"], "Card": ["child"],
+         "Tabs": ["tabs"], "Modal": ["trigger", "content"], "Divider": [], "Icon": ["name"],
+         "Button": ["child", "action"], "TextField": ["label", "value"], "CheckBox": ["label", "value"],
+         "ChoicePicker": ["options", "value"], "Slider": ["value", "max"]}
+
+def panel_problems(components):
+    """What is wrong with an A2UI component list, so the tutor can fix it and try again."""
+    if '{"path":' in json.dumps(components):
+        return ['write bindings as {"@path": "/name"}, not {"path": "/name"}']
+    ids = [c.get("id") for c in components]
+    found = [] if "root" in ids else ['one component needs the id "root"']
+    if len(ids) != len(set(ids)) or None in ids:
+        found.append("every component needs its own id")
+    for c in components:
+        kind = c.get("component")
+        if kind not in NEEDS:
+            found.append(f"unknown component {kind!r}")
+            continue
+        found += [f"{kind} {c.get('id')!r} is missing {key!r}" for key in NEEDS[kind] if key not in c]
+        children = c.get("children")
+        wanted = [c.get(k) for k in ("child", "trigger", "content")] + (children if isinstance(children, list) else [])
+        wanted += [t.get("child") for t in c.get("tabs", [])]
+        found += [f"{kind} {c.get('id')!r} points to a missing id {w!r}" for w in wanted if w and w not in ids]
+    return found
+
+def show_ui(components: list[dict], data: dict | None = None) -> str:
+    """Show an interactive A2UI panel in the chat. components is a flat list; each has "id",
+    "component" and that component's fields. One id must be "root". Parents name children by id.
+    Text(text, variant?"caption"|"body"), Column(children), Row(children), List(children), Card(child),
+    Tabs(tabs), Modal(trigger, content), Divider(), Icon(name), Button(child, action),
+    TextField(label, value, variant?"shortText"|"number"|"longText"), CheckBox(label, value),
+    Slider(label, value, min, max), ChoicePicker(label, options[{label,value}], value,
+    variant?"mutuallyExclusive"|"multipleSelection"). A field the student fills in uses a binding:
+    "value": {"@path": "/answer"} (note the @). Put starting values in data, e.g. {"answer": "", "pick": []}
+    (a ChoicePicker value is a list). A button action can use:
+    "action": {"event": {"name": "check_answer", "userMessage": "Check my answer",
+    "context": {"answer": {"@path": "/answer"}}}}. Text may use Markdown but not LaTeX:
+    write maths in plain Unicode there (v², θ, √)."""
+    problems = panel_problems(components)
+    if problems:
+        return "Error: " + "; ".join(problems[:5])
+    surface = "panel-" + uuid.uuid4().hex[:8]
+    get_stream_writer()({"type": "a2ui", "data": [
+        {"version": "1.0", "createSurface": {"surfaceId": surface, "catalogId": CATALOG}},
+        {"version": "1.0", "updateComponents": {"surfaceId": surface, "components": components}},
+        {"version": "1.0", "updateDataModel": {"surfaceId": surface, "path": "/", "value": data or {}}},
+    ]})
+    return "The panel is on screen. Stop now and wait for the student."
+
 agent = create_deep_agent(model=model(False), system_prompt=PROMPT,
-    tools=[write_board, show_simulation, run_python, quiz, control_simulation, *chem_tools(LIBS)], checkpointer=InMemorySaver())
+    tools=[write_board, show_simulation, show_ui, run_python, quiz, control_simulation, *chem_tools(LIBS)], checkpointer=InMemorySaver())
 app = FastAPI()
 
 class Question(BaseModel):
@@ -165,6 +223,10 @@ def home():
 @app.get("/bridge.js")
 def bridge():
     return FileResponse(os.path.join(HERE, "web", "bridge.js"), media_type="text/javascript")
+
+@app.get("/ui.bundle.js")
+def ui_bundle():
+    return FileResponse(os.path.join(HERE, "web", "ui.bundle.js"), media_type="text/javascript")
 
 class Shot(BaseModel):
     image: str
@@ -184,26 +246,33 @@ async def check(shot: Shot):
         traceback.print_exc()
         return {"problems": ""}
 
-@app.post("/ask")
-async def ask(q: Question):
-    text = q.text
+@app.post("/agui")
+async def agui(run: RunAgentInput):
+    """One turn of the chat, streamed as AG-UI events."""
+    extra = run.forwarded_props or {}
+    asked = next((m.content for m in reversed(run.messages) if m.role == "user"), "")
+    asked = asked if isinstance(asked, str) else " ".join(getattr(part, "text", "") for part in asked)
+    session, screen, image = run.thread_id, extra.get("screen"), extra.get("image")
+
+    text = asked
     if re.search(r"\b(show|draw|simulat\w*)\b", text, re.I) and "Do not redraw" not in text:
         text += "\n(Show it now with ONE of show_reaction, show_molecule or show_simulation, before explaining.)"
-    if q.screen:
-        text += "\n[On the student's screen now: " + json.dumps(q.screen)[:2000] + "]"
+    if screen:
+        text += "\n[On the student's screen now: " + json.dumps(screen)[:2000] + "]"
     content = [{"type": "text", "text": text}]
-    if q.image:
-        content.append({"type": "image_url", "image_url": {"url": q.image}})
+    if image:
+        content.append({"type": "image_url", "image_url": {"url": image}})
 
     async def events():
+        encode = EventEncoder().encode
         out, tasks = asyncio.Queue(), []
-        current.set((out, tasks, q.text, q.session))
+        current.set((out, tasks, asked, session))
 
         async def solve():  # the tutor agent
             try:
                 async for mode, item in agent.astream(
                         {"messages": [{"role": "user", "content": content}]},
-                        {"configurable": {"thread_id": q.session}}, stream_mode=["messages", "custom"]):
+                        {"configurable": {"thread_id": session}}, stream_mode=["messages", "custom"]):
                     if mode == "custom":
                         out.put_nowait(item)
                     else:
@@ -212,23 +281,42 @@ async def ask(q: Question):
                             out.put_nowait({"type": "say", "id": chunk.id, "data": chunk.content})
             except Exception as error:
                 traceback.print_exc()
-                out.put_nowait({"type": "error", "data": f"{type(error).__name__}: {error}"})
+                out.put_nowait({"type": "fatal", "data": f"{type(error).__name__}: {error}"})
 
+        yield encode(RunStartedEvent(thread_id=session, run_id=run.run_id))
         tasks.append(asyncio.create_task(solve()))
-        locked = False
+        locked, speaking, failed = False, None, None
         try:
             while not (all(t.done() for t in tasks) and out.empty()):
                 try:
                     item = await asyncio.wait_for(out.get(), 0.2)
                 except TimeoutError:
                     continue
-                if item["type"] == "simulation":
+                kind = item["type"]
+                if kind == "fatal":
+                    failed = item["data"]
+                    continue
+                if kind == "say":
+                    if speaking != item["id"]:
+                        if speaking:
+                            yield encode(TextMessageEndEvent(message_id=speaking))
+                        speaking = item["id"]
+                        yield encode(TextMessageStartEvent(message_id=speaking, role="assistant"))
+                    yield encode(TextMessageContentEvent(message_id=speaking, delta=item["data"]))
+                    continue
+                if kind == "simulation":
                     if locked and item.get("kind") != "reaction":
                         continue  # never cover a reaction animation
                     locked = locked or item.get("kind") == "reaction"
-                yield json.dumps(item) + "\n"
+                yield encode(CustomEvent(name=kind, value=item["data"]))
+            if speaking:
+                yield encode(TextMessageEndEvent(message_id=speaking))
+            if failed:
+                yield encode(RunErrorEvent(message=failed))
+            else:
+                yield encode(RunFinishedEvent(thread_id=session, run_id=run.run_id))
         finally:
             for task in tasks:
                 task.cancel()
 
-    return StreamingResponse(events(), media_type="application/x-ndjson")
+    return StreamingResponse(events(), media_type="text/event-stream", headers={"Cache-Control": "no-cache"})
