@@ -30,10 +30,13 @@ details{position:relative}summary{list-style:none}summary::-webkit-details-marke
 .card{border:1px solid var(--line);border-radius:20px;overflow:hidden;background:var(--bg)}
 .card header{min-height:40px;padding:0 8px 0 16px;justify-content:space-between;font-size:13px;color:var(--soft);border-bottom:1px solid var(--line)}
 .card header button{padding:2px 10px;border-radius:99px}.card header button:hover{background:var(--panel);color:var(--ink)}
-.card .stage{position:relative;height:clamp(380px,calc(100dvh - 305px),540px)}.card iframe{position:absolute;inset:0;width:100%;height:100%;border:0}
+.card .stage{position:relative;height:var(--h,460px)}.card iframe{position:absolute;inset:0;width:100%;height:100%;border:0}
 .card .wait{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:14px;color:var(--soft);text-align:center;padding:16px}
 .card .wait i{width:30px;height:30px;border-radius:50%;border:2px solid var(--line);border-top-color:var(--accent);animation:spin .9s linear infinite}
 @keyframes spin{to{transform:rotate(360deg)}}
+.card.pending{border:0;background:none;border-radius:0}.card.pending header{display:none}.card.pending .stage{height:auto}
+.card.pending .wait{position:static;flex-direction:row;justify-content:flex-start;gap:10px;padding:2px 4px;text-align:left;font-size:14px}
+.card.pending .wait i{width:18px;height:18px;flex:none}
 .card.big{position:fixed;inset:0;z-index:30;border-radius:0;display:flex;flex-direction:column}.card.big .stage{flex:1;height:auto}
 .surface p{margin:0!important;white-space:normal!important}
 .surface{border:1px solid var(--line);border-radius:20px;padding:14px;background:var(--panel)}.surface.used{opacity:.55;pointer-events:none}
@@ -54,7 +57,7 @@ textarea::placeholder{color:var(--soft)}
 #send{width:38px;height:38px;border-radius:50%;display:flex;align-items:center;justify-content:center;background:var(--accent);color:#fff;transition:opacity .2s,transform .1s}
 #send:active{transform:scale(.93)}#send:disabled{opacity:.3;cursor:default}
 .busy .box{border-color:color-mix(in srgb,var(--accent) 55%,transparent)}
-@media(max-width:600px){#chat{padding:10px 10px}.card .stage{height:clamp(400px,calc(100dvh - 280px),560px)}#chat p.me{max-width:90%}}
+@media(max-width:600px){#chat{padding:10px 10px}#chat p.me{max-width:90%}}
 @media(prefers-reduced-motion:reduce){#starters{transition:none}}
 @media print{header,.composer,.card,#hello{display:none!important}body,#chat{display:block;height:auto;overflow:visible;background:#fff;color:#000}#chat p{background:#fff!important;color:#000!important;margin-bottom:8px}.turn{min-height:0!important}}
 </style>
@@ -99,11 +102,17 @@ const bridged = fetch('/bridge.js').then(r => r.text()).then(t => bridge = `<scr
 
 // ---- drawing cards: each drawing sits in the chat, between its question and its working
 function newCard(turn) {
-  const box = make('div', 'card'), head = make('header'), full = make('button', '', 'Full screen'), stage = make('div', 'stage');
+  const box = make('div', 'card pending'), head = make('header'), full = make('button', '', 'Full screen'), stage = make('div', 'stage');
   const card = {box, stage, frame: null, html: null, crash: '', ready: Promise.resolve()};
   full.onclick = () => full.textContent = box.classList.toggle('big') ? 'Close' : 'Full screen';
   head.append(make('span', '', 'Drawing'), full); box.append(head, stage); waiting(card, 'Drawing your diagram…');
   turn.slot.append(box); cards.push(card); return card;
+}
+function openCard(card) {                  // full size, but short enough that the first lines of the answer show below
+  if (!card.box.classList.contains('pending')) return;
+  const question = card.box.closest('.turn')?.querySelector('p.me')?.offsetHeight || 0;
+  card.box.style.setProperty('--h', Math.max(360, Math.min(540, $('chat').clientHeight - question - 190)) + 'px');
+  card.box.classList.remove('pending');
 }
 function waiting(card, words) {
   const wait = make('div', 'wait'); wait.append(make('i'), make('span', '', words)); card.stage.replaceChildren(wait); card.frame = null;
@@ -114,7 +123,7 @@ function note(card, words, again) {
   card.stage.replaceChildren(wait); card.frame = null;
 }
 async function fill(card, html) {
-  await bridged; card.html = html; card.crash = '';
+  card.html = html; card.crash = ''; await bridged; openCard(card);
   const frame = make('iframe'); frame.sandbox = 'allow-scripts'; frame.title = 'Simulation';
   card.ready = new Promise(done => frame.onload = () => { look(); done(); });
   frame.srcdoc = /<head[^>]*>/i.test(html) ? html.replace(/<head[^>]*>/i, m => m + hook + bridge) : hook + bridge + html;
@@ -195,13 +204,16 @@ async function ask(text, {image, shown, fix} = {}) {
   const write = (r, done) => { const s = tidy(r.raw, done); if (!s) return; r.p ??= add(turn, ''); r.p.textContent = s; maths(r.p); };
   const events = {
     drawing: data => { slotCard(); doing = data; },
-    simulation: data => { fill(slotCard(), data); checkIt = !/chem\(\{/.test(data); },
+    simulation: data => { const c = slotCard(); checkIt = !/chem\(\{/.test(data);
+      if (fix) return fill(c, data);
+      c.html = data; waiting(c, 'Diagram ready. Writing the explanation…'); },   // it opens once the words are in
     board: lines => lines.forEach(l => maths(add(turn, l, 'line'))),
     quiz: data => quiz(turn, data),
     a2ui: data => panel(turn, data),
     status: data => { doing = data || 'Thinking'; if (data) add(turn, data, 'step'); },
-    control: actions => { const target = latest(); if (!target) return; target.box.scrollIntoView({block: 'nearest', behavior: 'smooth'});
-      actions.forEach((act, i) => target.ready.then(() => setTimeout(() => tell(target, {act}), 500 + i * 1800))); },
+    control: actions => { const opening = card && !card.frame && card.html ? fill(card, card.html) : null;
+      const target = card?.html ? card : latest(); if (!target) return; target.box.scrollIntoView({block: 'nearest', behavior: 'smooth'});
+      actions.forEach((act, i) => Promise.resolve(opening).then(() => target.ready).then(() => setTimeout(() => tell(target, {act}), 500 + i * 1800))); },
     error: data => failed = data,
   };
   try {
@@ -222,6 +234,7 @@ async function ask(text, {image, shown, fix} = {}) {
   if (replies.size && !fix) say([...replies.values()].map(r => tidy(r.raw, true)).join(' '));
   if (failed) add(turn, 'Error: ' + failed, 'err');
   if (card && !card.frame) card.html ? fill(card, card.html) : note(card, 'The drawing did not arrive. Ask me to draw it again.');
+  if (card?.html && !fix && turn.body.children.length) card.box.querySelector('header span').textContent = 'Drawing · explanation below ↓';
   busy = false; document.body.classList.remove('busy'); status(failed ? 'Something went wrong' : 'Ready');
   if (queue.length) ask(...queue.shift()); else if (card && !fix && checkIt && $('check').checked) check(card); else repair();
 }
@@ -276,6 +289,10 @@ const IDEAS = [
   ['Orbits', 'Why planets stay up', 'Show a planet orbiting a star where I can change its speed, then teach me.'],
   ['Engines', 'Piston and crank', 'Show a piston driving a crankshaft in 3D, then teach me.'],
   ['Gas laws', 'Squeeze a gas', 'Show gas particles in a piston where I change the volume, then teach me.'],
+  ['Friction', 'When does it slide?', 'Show a block on a slope with friction where I can change the angle, then teach me.'],
+  ['Belt drive', 'Pulleys and speed', 'Show a belt drive between two pulleys where I can change their sizes, then teach me.'],
+  ['Chain drive', 'Sprockets and teeth', 'Show a chain and sprocket drive where I can change the number of teeth, then teach me.'],
+  ['Gears', 'Ratios in action', 'Show two meshing gears where I can change the teeth, then teach me gear ratios.'],
   ['Pick a topic', 'Build my own lesson', 'Use show_ui to make a panel where I choose a topic, set a difficulty with a slider and press a button to start.']];
 let deck = [];
 function deal() {                      // three at a time, shuffled; every idea shows before any repeats
@@ -321,33 +338,120 @@ $('save').onclick = () => print();
 look(); status('Ready');
 </script>
 <script>
-(() => {   // opening animation: diagrams draw themselves, then move
-  const cv = document.getElementById('intro'), g = cv.getContext('2d'), P = Math.PI;
+(() => {   // opening animation: a diagram draws itself, then runs; a new one every few seconds
+  const cv = document.getElementById('intro'), g = cv.getContext('2d'), P = Math.PI, HOLD = 7, DRAW = 2.4;
   const path = (f, n = 80) => Array.from({length: n + 1}, (_, i) => f(i / n));
   const arc = (x, y, r, a = 0, b = 2 * P) => path(u => [x + r * Math.cos(a + (b - a) * u), y + r * Math.sin(a + (b - a) * u)], 48);
-  const loop = u => { let d = u % 1 * 1200; return d < 400 ? [100 + d, 90] : d < 600 ? [500, 90 + d - 400] : d < 1000 ? [500 - (d - 600), 290] : [100, 290 - (d - 1000)]; };
-  const scenes = [
-    {name: 'Physics · projectile motion',
-     lines: [[[[40,300],[560,300]]], [[[60,300],[60,60]]], [path(u => [60 + 460 * u, 300 - 760 * u * (1 - u)]), 1],
-       [[[60,300],[107,223],[94,229],[107,223],[108,237]], 1], [arc(60, 300, 40, -1.03, 0)]],
-     text: [['θ',106,285], ['v₀',74,226], ['maximum height',232,95], ['range',270,325]],
-     move: s => ({dots: [(u => [60 + 460 * u, 300 - 760 * u * (1 - u)])(s * .45 % 1)]})},
-    {name: 'Mathematics · the sine wave',
-     lines: [[arc(130, 180, 80)], [[[250,180],[575,180]]], [[[250,80],[250,280]]], [path(u => [250 + 320 * u, 180 - 80 * Math.sin(4 * P * u)]), 1]],
-     text: [['unit circle',95,292], ['y = sin x',390,75]],
-     move: s => { const q = s * 2.2, a = [130 + 80 * Math.cos(q), 180 - 80 * Math.sin(q)], b = [250 + 320 * (q % (4 * P)) / (4 * P), a[1]];
-       return {dots: [a, b], links: [[[130,180], a], [a, b]]}; }},
-    {name: 'Engineering · electric circuit',
-     lines: [[[[100,90],[285,90]]], [[[285,60],[285,120]], 1], [[[305,75],[305,105]], 1], [[[305,90],[500,90],[500,150]]],
-       [[[500,150],[518,160],[482,176],[518,192],[482,208],[518,222],[500,232]], 1], [[[500,232],[500,290],[100,290],[100,90]]]],
-     text: [['battery',268,45], ['resistor',528,196], ['current flow',255,275]],
-     move: s => ({dots: path(i => loop(i + s * .12), 16).slice(1)})},
-    {name: 'Chemistry · water molecule',
-     lines: [[arc(300, 140, 52), 1], [arc(200, 250, 32)], [arc(400, 250, 32)], [[[265,178],[222,226]]], [[[335,178],[378,226]]], [arc(300, 140, 85, P / 4, 3 * P / 4)]],
-     text: [['O',292,147], ['H',193,257], ['H',393,257], ['104°',282,248]],
-     move: s => { const u = (Math.sin(s * 3) + 1) / 2; return {dots: [[265 - 43 * u, 178 + 48 * u], [335 + 43 * u, 178 + 48 * u]]}; }}];
+  const at = (x, y, r, a) => [x + r * Math.cos(a), y + r * Math.sin(a)];
+  const box = (x, y, w, h) => [[x, y], [x + w, y], [x + w, y + h], [x, y + h], [x, y]];
+  const toothed = (x, y, r, teeth, turn, tall = 8) => path(u => {
+    const k = Math.round(u * teeth * 4) % 4; return at(x, y, k < 2 ? r + tall : r - tall, turn + u * 2 * P); }, teeth * 4);
+  const spokes = (x, y, r, turn, n = 3) => Array.from({length: n}, (_, i) => [[[x, y], at(x, y, r, turn + i * 2 * P / n)]]);
   const length = p => p.slice(1).reduce((n, b, i) => n + Math.hypot(b[0] - p[i][0], b[1] - p[i][1]), 0);
+  const along = (p, d) => {             // the point a distance d along a closed path
+    d = ((d % length(p)) + length(p)) % length(p);
+    for (let i = 1; i < p.length; i++) { const a = p[i - 1], b = p[i], n = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      if (d <= n) return n ? [a[0] + (b[0] - a[0]) * d / n, a[1] + (b[1] - a[1]) * d / n] : a; d -= n; }
+    return p[0];
+  };
+  const wrap = (x1, r1, x2, r2, y) => { // the run of a belt or chain round two wheels
+    const tilt = Math.asin((r1 - r2) / (x2 - x1)), e = P / 2 - tilt;
+    return [...arc(x2, y, r2, -e, e), ...arc(x1, y, r1, e, 2 * P - e), at(x2, y, r2, -e)];
+  };
+  const head = (a, b, n = 9) => { const q = Math.atan2(b[1] - a[1], b[0] - a[0]);
+    return [a, b, at(...b, n, q + P - .45), b, at(...b, n, q + P + .45)]; };
+  const spring = (x1, x2, y) => [[x1, y], ...Array.from({length: 14}, (_, i) => [x1 + (x2 - x1) * (i + 1) / 15, y + (i % 2 ? 16 : -16)]), [x2, y]];
+  const loop = u => { let d = u % 1 * 1200; return d < 400 ? [100 + d, 90] : d < 600 ? [500, 90 + d - 400] : d < 1000 ? [500 - (d - 600), 290] : [100, 290 - (d - 1000)]; };
+  const belt = wrap(160, 90, 440, 45, 180), chain = wrap(170, 80, 440, 42, 180);
+  const slope = u => {                  // tilt the plank; past the friction angle the block lets go
+    const deg = Math.min(36, 12 + 8 * u), q = deg * P / 180, along_ = [Math.cos(q), -Math.sin(q)], out = [-Math.sin(q), -Math.cos(q)];
+    const s = Math.max(60, 270 - 55 * Math.max(0, u - 1.83) ** 2), spot = (d, h) => [110 + along_[0] * d + out[0] * h, 310 + along_[1] * d + out[1] * h];
+    return {deg, sliding: deg > 26.6, spot, s};
+  };
+  const linkage = a => {                // four bars: the crank turns, the rocker swings
+    const O = [180, 270], D = [400, 270], B = at(...O, 60, a), dx = D[0] - B[0], dy = D[1] - B[1], far = Math.hypot(dx, dy);
+    const k = (200 * 200 - 130 * 130 + far * far) / (2 * far), h = Math.sqrt(Math.max(0, 200 * 200 - k * k));
+    const C = [B[0] + k * dx / far + h * dy / far, B[1] + k * dy / far - h * dx / far];
+    return {O, D, B, C, mid: [(B[0] + C[0]) / 2, (B[1] + C[1]) / 2]};
+  };
+  // Each scene: still lines (drawn once), pose(t) for moving lines, dots(t), links(t) dashed, text(t)
+  const scenes = [
+    {name: 'Engineering · piston and crankshaft',
+     still: [[[[250,135],[480,135],[480,245],[250,245]]], [arc(150, 190, 62)]],
+     pose: t => { const C = at(150, 190, 62, t * 2.6), x = C[0] + Math.sqrt(175 * 175 - (C[1] - 190) ** 2);
+       return [[[[150,190], C], 1], [[C, [x, 190]], 1], [box(x - 28, 139, 56, 102)], [arc(150, 190, 9)]]; },
+     dots: t => { const C = at(150, 190, 62, t * 2.6); return [C, [C[0] + Math.sqrt(175 * 175 - (C[1] - 190) ** 2), 190], [150, 190]]; },
+     text: () => [['crankshaft',112,290], ['connecting rod',200,110], ['piston',345,270], ['cylinder',410,110]]},
+    {name: 'Mechanics · friction on a slope',
+     still: [[[[60,310],[540,310]]]],
+     pose: t => { const {deg, spot, s} = slope(t), c = spot(s, 30), N = spot(s, 100), f = spot(s + 75, 30);
+       return [[[spot(0, 0), spot(400, 0)]], [[spot(s - 36, 2), spot(s + 36, 2), spot(s + 36, 56), spot(s - 36, 56), spot(s - 36, 2)], 1],
+         [head(c, [c[0], c[1] + 78]), 1], [head(c, N), 1], [head(c, f), 1], [arc(110, 310, 55, -deg * P / 180, 0)]]; },
+     dots: t => [slope(t).spot(slope(t).s, 30)],
+     text: t => { const {deg, sliding, spot, s} = slope(t), c = spot(s, 30), N = spot(s, 100), f = spot(s + 75, 30);
+       return [['θ = ' + Math.round(deg) + '°',172,298], ['mg',c[0] + 8,c[1] + 76], ['N',N[0] - 6,N[1] - 8], ['f',f[0] + 6,f[1] - 4],
+         [sliding ? 'sliding: gravity wins' : 'held by friction',80,70]]; }},
+    {name: 'Engineering · belt drive',
+     still: [[belt, 1], [arc(160, 180, 82)], [arc(440, 180, 37)]],
+     pose: t => [...spokes(160, 180, 82, t * 1.4), ...spokes(440, 180, 37, t * 2.8)],
+     dots: t => Array.from({length: 7}, (_, i) => along(belt, t * 126 + i * length(belt) / 7)),
+     text: () => [['driver',136,305], ['driven',416,265], ['small pulley turns twice as fast',190,55]]},
+    {name: 'Engineering · chain and sprockets',
+     still: [[chain]],
+     pose: t => [[toothed(170, 180, 72, 24, t * 1.2, 6), 1], [toothed(440, 180, 36, 12, t * 2.4, 6), 1],
+       ...spokes(170, 180, 66, t * 1.2, 5), ...spokes(440, 180, 30, t * 2.4)],
+     dots: t => Array.from({length: Math.floor(length(chain) / 24)}, (_, i) => along(chain, t * 90 + i * length(chain) / Math.floor(length(chain) / 24))),
+     text: () => [['24 teeth',138,296], ['12 teeth',408,260], ['chain',290,95]]},
+    {name: 'Engineering · meshing gears',
+     still: [],
+     pose: t => [[toothed(215, 185, 96, 18, t, 10), 1], [toothed(377, 185, 64, 12, P / 12 - t * 1.5, 10)],
+       ...spokes(215, 185, 80, t), ...spokes(377, 185, 50, -t * 1.5), [arc(215, 185, 14)], [arc(377, 185, 12)]],
+     dots: () => [[215,185], [377,185]],
+     text: () => [['driver · 18 teeth',150,325], ['driven · 12 teeth',360,290], ['they turn opposite ways',215,45]]},
+    {name: 'Mechanics · spring and mass',
+     still: [[[[90,110],[90,240],[540,240]]], [[[330,110],[330,135]]]],
+     pose: t => { const x = 330 + 90 * Math.cos(3 * t); return [[spring(90, x - 34, 205), 1], [box(x - 34, 171, 68, 68), 1], [head([x, 150], [x - (x - 330) * .7, 150])]]; },
+     dots: t => [[330 + 90 * Math.cos(3 * t), 205]],
+     text: () => [['equilibrium',290,100], ['F = −kx',270,285]]},
+    {name: 'Mechanics · pulley lifting a load',
+     still: [[[[220,45],[380,45]]], [[[300,45],[300,95]]], [arc(300, 95, 46), 1]],
+     pose: t => { const y = 215 - 55 * Math.sin(1.8 * t), hand = 215 + 55 * Math.sin(1.8 * t);
+       return [[[[254,95],[254,y]]], [[[346,95],[346,hand]]], [box(224, y, 60, 52), 1], [head([346, hand], [346, hand + 45]), 1],
+         ...spokes(300, 95, 46, -55 * Math.sin(1.8 * t) / 46, 4)]; },
+     dots: t => [[300,95], [346, 215 + 55 * Math.sin(1.8 * t)]],
+     text: t => [['load',236,215 - 55 * Math.sin(1.8 * t) + 32], ['effort',362,215 + 55 * Math.sin(1.8 * t) + 30]]},
+    {name: 'Machine design · cam and follower',
+     still: [[[[275,100],[275,150]]], [[[325,100],[325,150]]], [[[220,330],[380,330]]]],
+     pose: t => { const c = at(300, 245, 32, t * 2.4), top = c[1] - 60;
+       return [[arc(c[0], c[1], 60), 1], [[[300,245], c]], [[[300,top],[300,70]], 1], [[[258,top],[342,top]], 1]]; },
+     dots: t => [[300,245], at(300, 245, 32, t * 2.4)],
+     text: () => [['follower',345,90], ['cam',385,255], ['turning becomes up and down',185,30]]},
+    {name: 'Machine design · four-bar linkage',
+     still: [[[[180,270],[400,270]]], [path(u => linkage(u * 2 * P).mid)]],
+     pose: t => { const {O, D, B, C} = linkage(t * 1.8); return [[[O, B], 1], [[B, C], 1], [[C, D], 1]]; },
+     dots: t => { const {O, D, B, C, mid} = linkage(t * 1.8); return [O, D, B, C, mid]; },
+     text: () => [['crank',130,320], ['rocker',395,320], ['coupler path',250,45]]},
+    {name: 'Physics · projectile motion',
+     still: [[[[40,300],[560,300]]], [[[60,300],[60,60]]], [path(u => [60 + 460 * u, 300 - 760 * u * (1 - u)]), 1],
+       [head([60,300], [107,223]), 1], [arc(60, 300, 40, -1.03, 0)]],
+     dots: t => [(u => [60 + 460 * u, 300 - 760 * u * (1 - u)])(t * .45 % 1)],
+     text: () => [['θ',106,285], ['v₀',74,226], ['maximum height',232,95], ['range',270,325]]},
+    {name: 'Mathematics · the sine wave',
+     still: [[arc(130, 180, 80)], [[[250,180],[575,180]]], [[[250,80],[250,280]]], [path(u => [250 + 320 * u, 180 - 80 * Math.sin(4 * P * u)]), 1]],
+     dots: t => { const q = t * 2.2; return [[130 + 80 * Math.cos(q), 180 - 80 * Math.sin(q)], [250 + 320 * (q % (4 * P)) / (4 * P), 180 - 80 * Math.sin(q)]]; },
+     links: t => { const q = t * 2.2, a = [130 + 80 * Math.cos(q), 180 - 80 * Math.sin(q)]; return [[[130,180], a], [a, [250 + 320 * (q % (4 * P)) / (4 * P), a[1]]]]; },
+     text: () => [['unit circle',95,292], ['y = sin x',390,75]]},
+    {name: 'Engineering · electric circuit',
+     still: [[[[100,90],[285,90]]], [[[285,60],[285,120]], 1], [[[305,75],[305,105]], 1], [[[305,90],[500,90],[500,150]]],
+       [[[500,150],[518,160],[482,176],[518,192],[482,208],[518,222],[500,232]], 1], [[[500,232],[500,290],[100,290],[100,90]]]],
+     dots: t => path(i => loop(i + t * .12), 16).slice(1),
+     text: () => [['battery',268,45], ['resistor',528,196], ['current flow',255,275]]},
+    {name: 'Chemistry · water molecule',
+     still: [[arc(300, 140, 52), 1], [arc(200, 250, 32)], [arc(400, 250, 32)], [[[265,178],[222,226]]], [[[335,178],[378,226]]], [arc(300, 140, 85, P / 4, 3 * P / 4)]],
+     dots: t => { const u = (Math.sin(t * 3) + 1) / 2; return [[265 - 43 * u, 178 + 48 * u], [335 + 43 * u, 178 + 48 * u]]; },
+     text: () => [['O',292,147], ['H',193,257], ['H',393,257], ['104°',282,248]]}];
   const calm = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+  const first = Math.floor(Math.random() * 5);        // a different mechanism greets you each visit
   let start = null;
   function frame(now) {
     if (!cv.isConnected) return;                        // stop once the chat starts
@@ -355,19 +459,20 @@ look(); status('Ready');
     const w = cv.clientWidth, h = cv.clientHeight, d = window.devicePixelRatio || 1;
     if (cv.width !== Math.round(w * d) || cv.height !== Math.round(h * d)) { cv.width = Math.round(w * d); cv.height = Math.round(h * d); }
     start ??= now;
-    const t = (now - start) / 1000, scene = scenes[calm ? 0 : Math.floor(t / 7) % scenes.length], s = calm ? 4 : t % 7;
+    const t = (now - start) / 1000, scene = scenes[(first + (calm ? 0 : Math.floor(t / HOLD))) % scenes.length], s = calm ? 4 : t % HOLD;
     const css = getComputedStyle(document.documentElement), ink = css.getPropertyValue('--ink').trim(), hot = css.getPropertyValue('--accent').trim();
-    const k = Math.min(w / 610, h / 450, 1.5), done = Math.min(1, s / 3);
+    const k = Math.min(w / 610, h / 450, 1.5), done = Math.min(1, s / DRAW), run = Math.max(0, s - DRAW);
     g.setTransform(d, 0, 0, d, 0, 0); g.clearRect(0, 0, w, h);
     g.translate((w - 600 * k) / 2, (h - 360 * k) / 2); g.scale(k, k);
     g.fillStyle = ink; g.textAlign = 'center'; g.globalAlpha = 1;
     g.font = '600 24px system-ui'; g.fillText('Ask a question and watch it come to life', 300, -22);
     g.font = '15px system-ui'; g.globalAlpha = .65;
     g.fillText(document.body.classList.contains('busy') ? 'Preparing your simulation…' : (done < 1 ? 'Drawing  ' : 'Simulating  ') + scene.name, 300, 385);
-    const fade = calm ? 1 : Math.min(1, (7 - s) / .6);
-    let left = done * scene.lines.reduce((n, l) => n + length(l[0]), 0), tip;
+    const fade = calm ? 1 : Math.min(1, (HOLD - s) / .6);
+    const lines = [...scene.still, ...(scene.pose?.(run) || [])];
+    let left = done * lines.reduce((n, l) => n + length(l[0]), 0), tip;
     g.lineCap = g.lineJoin = 'round';
-    for (const [p, accent] of scene.lines) {
+    for (const [p, accent] of lines) {
       if (left <= 0) break;
       g.beginPath(); g.moveTo(...p[0]);
       for (let i = 1; i < p.length && left > 0; i++) {
@@ -379,12 +484,11 @@ look(); status('Ready');
     const dot = (p, r) => { g.beginPath(); g.arc(p[0], p[1], r, 0, 2 * P); g.fillStyle = hot; g.fill(); };
     g.globalAlpha = fade;
     if (done < 1) return tip && dot(tip, 5);
-    const m = scene.move(s - 3);
     g.setLineDash([5, 5]); g.strokeStyle = hot; g.lineWidth = 1.5;
-    for (const [a, b] of m.links || []) { g.beginPath(); g.moveTo(...a); g.lineTo(...b); g.stroke(); }
-    g.setLineDash([]); m.dots.forEach(p => dot(p, 6));
-    g.globalAlpha = fade * Math.min(1, (s - 3) / .5); g.fillStyle = ink; g.textAlign = 'left'; g.font = '17px system-ui';
-    for (const [words, x, y] of scene.text) g.fillText(words, x, y);
+    for (const [a, b] of scene.links?.(run) || []) { g.beginPath(); g.moveTo(...a); g.lineTo(...b); g.stroke(); }
+    g.setLineDash([]); (scene.dots?.(run) || []).forEach(p => dot(p, 6));
+    g.globalAlpha = fade * Math.min(1, run / .5); g.fillStyle = ink; g.textAlign = 'left'; g.font = '17px system-ui';
+    for (const [words, x, y] of scene.text(run)) g.fillText(words, x, y);
   }
   requestAnimationFrame(frame);
 })();
