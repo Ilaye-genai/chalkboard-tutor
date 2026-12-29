@@ -1,0 +1,11 @@
+.env
+.env.*
+.git
+.venv
+.vercel
+__pycache__
+*.pyc
+Dockerfile
+.dockerignore
+push.ps1
+node_modules/

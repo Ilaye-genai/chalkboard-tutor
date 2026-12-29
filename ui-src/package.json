@@ -1,0 +1,16 @@
+{
+  "name": "chalkboard-ui",
+  "private": true,
+  "scripts": {
+    "build": "esbuild ui.js --bundle --minify --format=iife --target=es2022 --outfile=../web/ui.bundle.js"
+  },
+  "dependencies": {
+    "@a2ui/lit": "0.17.3",
+    "@a2ui/web_core": "0.19.1",
+    "@a2ui/markdown-it": "0.2.7",
+    "@ag-ui/client": "1.0.9"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2"
+  }
+}

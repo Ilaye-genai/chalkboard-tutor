@@ -1,3 +1,15 @@
+// A drawing sits inside the chat, so a vertical swipe or the mouse wheel should scroll the chat.
+// In full screen (a tall frame) the drawing takes every gesture again.
+const embedded = () => innerHeight <= 560;
+function letThePageScroll(surface) {
+  const set = () => surface.style.touchAction = embedded() ? 'pan-y' : 'none';
+  set(); addEventListener('resize', set);
+  let from = null;
+  addEventListener('touchstart', e => from = [e.touches[0].clientX, e.touches[0].clientY], true);
+  addEventListener('touchmove', e => { if (embedded() && from && e.touches.length === 1 &&
+    Math.abs(e.touches[0].clientY - from[1]) > Math.abs(e.touches[0].clientX - from[0])) e.stopPropagation(); }, true);
+  addEventListener('wheel', e => { if (embedded() && !e.ctrlKey) e.stopPropagation(); }, true);
+}
 function Panels() {
   // ---- the same fixed layout for every simulation: views top left, sliders bottom left, values top right
   const css = document.createElement('style');
@@ -46,7 +58,7 @@ function Stage() {
   renderer.setPixelRatio(Math.max(devicePixelRatio, 2)); window.stageScene = scene; window.stageCamera = camera;
   const el = document.getElementById('stage') || document.createElement('div');
   el.id = 'stage'; el.style.cssText = 'position:fixed;inset:0;overflow:hidden'; document.body.append(el);
-  const canvas = renderer.domElement; canvas.style.touchAction = 'none'; el.append(canvas);
+  const canvas = renderer.domElement; el.append(canvas); letThePageScroll(canvas);
   camera.position.set(6, 4, 9);
   const controls = new THREE.OrbitControls(camera, canvas);
   const sun = new THREE.DirectionalLight(0xffffff, 0.8); sun.position.set(5, 10, 7);
@@ -118,7 +130,7 @@ function Flat() {   // 2D drawing in world units with y pointing UP; same contro
   const {button, slider, value, restore} = Panels(), NS = 'http://www.w3.org/2000/svg';
   const make = (tag, attrs, parent) => { const e = document.createElementNS(NS, tag);
     for (const k in attrs) e.setAttribute(k, attrs[k]); parent.append(e); return e; };
-  const svg = make('svg', {}, document.body); svg.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;touch-action:none';
+  const svg = make('svg', {}, document.body); svg.style.cssText = 'position:fixed;inset:0;width:100%;height:100%'; letThePageScroll(svg);
   const world = make('g', {transform: 'scale(1,-1)'}, svg), redraws = [], words = [];
   let run = true, speed = 1, t = 0, last = null, fitted = false, tick = () => {};
   let drawn = 1, stale = false;            // drawn: 0..1 while the picture draws itself, before it moves
@@ -245,7 +257,7 @@ function Flat() {   // 2D drawing in world units with y pointing UP; same contro
     drawn = was; tick(t, 0); redraw(); words.forEach(draw => draw());
   }
   const resize = () => { redraw(); words.forEach(draw => draw()); };
-  svg.onwheel = e => { e.preventDefault(); const v = svg.viewBox.baseVal, k = e.deltaY > 0 ? 1.1 : 0.9;
+  svg.onwheel = e => { if (embedded() && !e.ctrlKey) return; e.preventDefault(); const v = svg.viewBox.baseVal, k = e.deltaY > 0 ? 1.1 : 0.9;
     v.x += v.width * (1 - k) / 2; v.y += v.height * (1 - k) / 2; v.width *= k; v.height *= k; resize(); };
   svg.onpointermove = e => { if (!e.buttons) return; const v = svg.viewBox.baseVal; v.x -= e.movementX * unit(); v.y -= e.movementY * unit(); };
   new ResizeObserver(() => requestAnimationFrame(() => stale = true)).observe(svg);      // screen turned, or the sliders took more room
