@@ -11,7 +11,7 @@ function Stop-With($message) {
 }
 
 # 1. Check required tools.
-foreach ($tool in "git", "gh", "node", "npm") {
+foreach ($tool in "git", "gh") {
     if (-not (Get-Command $tool -ErrorAction SilentlyContinue)) {
         $install = switch ($tool) {
             "git"  { "winget install --id Git.Git" }
@@ -53,35 +53,35 @@ if (-not (Test-Path .env.example)) {
     Set-Content .env.example "DEEPSEEK_API_KEY=", "E2B_API_KEY=" -Encoding ascii
 }
 
-# 4. Automatically generate the browser bundle from ui-src/ui.js.
-# This keeps the generated file in sync whenever the source changes.
-if (-not (Test-Path "ui-src/package.json")) {
-    Stop-With "Missing ui-src/package.json; cannot build the frontend bundle."
-}
-if (-not (Test-Path "ui-src/ui.js")) {
-    Stop-With "Missing ui-src/ui.js; cannot build the frontend bundle."
-}
+# 4. Build the browser bundle locally when Node.js is available.
+# If this machine has no Node.js/npm, GitHub Actions builds it remotely after push.
+# This also supports source changes made from a phone.
+if ((Get-Command node -ErrorAction SilentlyContinue) -and
+    (Get-Command npm -ErrorAction SilentlyContinue)) {
+    if (-not (Test-Path "ui-src/package.json") -or -not (Test-Path "ui-src/ui.js")) {
+        Stop-With "Missing ui-src/package.json or ui-src/ui.js; cannot build the frontend bundle."
+    }
 
-Write-Host "Installing frontend dependencies..." -ForegroundColor Cyan
-Push-Location "ui-src"
-npm install --no-audit --no-fund
-if ($LASTEXITCODE -ne 0) {
+    Write-Host "Installing frontend dependencies..." -ForegroundColor Cyan
+    Push-Location "ui-src"
+    npm install --no-audit --no-fund
+    if ($LASTEXITCODE -ne 0) {
+        Pop-Location
+        Stop-With "npm install failed."
+    }
+
+    Write-Host "Building web/ui.bundle.js..." -ForegroundColor Cyan
+    npm run build
+    $buildExitCode = $LASTEXITCODE
     Pop-Location
-    Stop-With "npm install failed."
-}
 
-Write-Host "Building web/ui.bundle.js..." -ForegroundColor Cyan
-npm run build
-$buildExitCode = $LASTEXITCODE
-Pop-Location
-
-if ($buildExitCode -ne 0) {
-    Stop-With "Frontend build failed. web/ui.bundle.js was not generated successfully."
+    if ($buildExitCode -ne 0 -or -not (Test-Path "web/ui.bundle.js")) {
+        Stop-With "Frontend build failed."
+    }
+    Write-Host "Frontend bundle generated: web/ui.bundle.js" -ForegroundColor Green
+} else {
+    Write-Host "Node.js/npm not found. Skipping local build; GitHub Actions will generate web/ui.bundle.js after push." -ForegroundColor Yellow
 }
-if (-not (Test-Path "web/ui.bundle.js")) {
-    Stop-With "Build command finished, but web/ui.bundle.js was not found."
-}
-Write-Host "Frontend bundle generated: web/ui.bundle.js" -ForegroundColor Green
 
 # 5. Check required project files.
 # SKILL.md is only checked for existence; this script does not edit its contents.
@@ -96,7 +96,6 @@ $files = @(
     "web/kit3d.js",
     "web/bridge.js",
     "web/chem.js",
-    "web/ui.bundle.js",
     "ui-src/ui.js",
     "ui-src/package.json",
     "skills/simulation/SKILL.md"
@@ -105,6 +104,10 @@ $files = @(
 $missing = $files | Where-Object { -not (Test-Path $_) }
 if ($missing) {
     Stop-With "Missing files: $($missing -join ', ')"
+}
+
+if (Test-Path "web/ui.bundle.js") {
+    $files += "web/ui.bundle.js"
 }
 
 foreach ($optionalFile in @("Dockerfile", ".dockerignore")) {
