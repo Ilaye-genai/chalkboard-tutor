@@ -1,3 +1,15 @@
+// A drawing sits inside the chat, so a vertical swipe or the mouse wheel should scroll the chat.
+// In full screen (a tall frame) the drawing takes every gesture again.
+const embedded = () => innerHeight <= 560;
+function letThePageScroll(surface) {
+  const set = () => surface.style.touchAction = embedded() ? 'pan-y' : 'none';
+  set(); addEventListener('resize', set);
+  let from = null;
+  addEventListener('touchstart', e => from = [e.touches[0].clientX, e.touches[0].clientY], true);
+  addEventListener('touchmove', e => { if (embedded() && from && e.touches.length === 1 &&
+    Math.abs(e.touches[0].clientY - from[1]) > Math.abs(e.touches[0].clientX - from[0])) e.stopPropagation(); }, true);
+  addEventListener('wheel', e => { if (embedded() && !e.ctrlKey) e.stopPropagation(); }, true);
+}
 function Panels() {
   // ---- the same fixed layout for every simulation: views top left, sliders bottom left, values top right
   const css = document.createElement('style');
@@ -9,7 +21,7 @@ function Panels() {
     .kui input{width:130px!important;accent-color:var(--accent)} .kui label{display:flex!important;justify-content:space-between;align-items:center;gap:10px}
     .kui:empty{display:none!important}
     #kui-bar{flex-wrap:wrap;max-width:calc(100% - 22px)}
-    @media(max-width:600px){             /* phone: drawing on top, numbers and sliders underneath it */
+    @media(max-width:600px){
       #kui-sliders{left:4px!important;right:4px;bottom:4px!important}
       #kui-values{top:auto!important;left:4px;right:4px!important;bottom:var(--sliders)!important;max-width:none!important;flex-direction:row!important;flex-wrap:wrap;column-gap:14px}
       body>svg,#stage{top:var(--bar)!important;height:calc(100% - var(--bar) - var(--dock))!important}}`;
@@ -21,7 +33,7 @@ function Panels() {
     root.setProperty('--sliders', s + 10 + 'px'); root.setProperty('--dock', s + v + 16 + 'px');
     root.setProperty('--bar', bar.offsetHeight + 8 + 'px'); };
   const watch = new ResizeObserver(() => requestAnimationFrame(measure)); watch.observe(bar); watch.observe(sliders); watch.observe(values);
-  const idOf = name => name.toLowerCase().replace(/\W+/g, '-'), defaults = [];
+  const idOf = name => name.toLowerCase().replace(/\\W+/g, '-'), defaults = [];
   function button(name, fn) {
     const b = document.createElement('button'); b.id = idOf(name); b.textContent = name; b.onclick = () => fn(b); bar.append(b); return b;
   }
@@ -36,7 +48,6 @@ function Panels() {
     key.textContent = name; now.textContent = text; row.append(key, now); values.append(row);
     return v => now.textContent = v;
   }
-
   const restore = () => { for (const [i, v] of defaults) { i.value = v; i.dispatchEvent(new Event('input')); } };
   return {button, slider, value, restore};
 }
@@ -46,16 +57,13 @@ function Stage() {
   renderer.setPixelRatio(Math.max(devicePixelRatio, 2)); window.stageScene = scene; window.stageCamera = camera;
   const el = document.getElementById('stage') || document.createElement('div');
   el.id = 'stage'; el.style.cssText = 'position:fixed;inset:0;overflow:hidden'; document.body.append(el);
-  const canvas = renderer.domElement; canvas.style.touchAction = 'none'; el.append(canvas);
+  const canvas = renderer.domElement; el.append(canvas); letThePageScroll(canvas);
   camera.position.set(6, 4, 9);
   const controls = new THREE.OrbitControls(camera, canvas);
   const sun = new THREE.DirectionalLight(0xffffff, 0.8); sun.position.set(5, 10, 7);
   scene.add(sun, new THREE.AmbientLight(0xffffff, 0.6));
   let run = true, speed = 1, tick = () => {}, last = null, t = 0, fitted = false;
-
   const {button, slider, value, restore} = Panels();
-
-  // ---- fill the frame: measure everything that moves, then place the camera
   function fit() {
     const all = new THREE.Box3(), one = new THREE.Box3();
     for (const s of [0, 1, 2, 3, 4, 6, 8]) { tick(s, 0); scene.updateMatrixWorld(true);
@@ -78,8 +86,7 @@ function Stage() {
   button('Front', view(0, 0, 1)); button('Side', view(1, 0, 0)); button('Top', view(0, 1, 0.001)); button('3D', view(6, 4, 9));
   button('Reset', () => { t = 0; restore(); fit(); });
   slider('Speed', 0.1, 2, 1, v => speed = v, 0.1);
-
-  function label(text, x, y, z) {       // label("Piston", mesh) or label("text", x, y, z)
+  function label(text, x, y, z) {
     const object = x?.isObject3D ? x : null, box = new THREE.Box3();
     const l = {pos: new THREE.Vector3(object ? 0 : x, y || 0, z || 0), value: String(text), on: false,
       set: s => l.value = String(s), text: () => l.value,
@@ -90,7 +97,7 @@ function Stage() {
       }};
     (window.tags ||= []).push(l); return l;
   }
-  function angle(text, corner, a, b, radius = 1) {   // labelled arc between two arms
+  function angle(text, corner, a, b, radius = 1) {
     const line = new THREE.Line(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({color: 0xffb020}));
     const l = label(text, 0, 0, 0); l.near = true; const c = new THREE.Vector3(...corner); scene.add(line);
     function set(a, b, words) {
@@ -113,20 +120,19 @@ function Stage() {
   requestAnimationFrame(frame);
   return {scene, camera, controls, label, angle, slider, value, button, animate: fn => tick = fn};
 }
-
-function Flat() {   // 2D drawing in world units with y pointing UP; same controls and labels as 3D
+function Flat() {
   const {button, slider, value, restore} = Panels(), NS = 'http://www.w3.org/2000/svg';
   const make = (tag, attrs, parent) => { const e = document.createElementNS(NS, tag);
     for (const k in attrs) e.setAttribute(k, attrs[k]); parent.append(e); return e; };
-  const svg = make('svg', {}, document.body); svg.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;touch-action:none';
+  const svg = make('svg', {}, document.body); svg.style.cssText = 'position:fixed;inset:0;width:100%;height:100%'; letThePageScroll(svg);
   const world = make('g', {transform: 'scale(1,-1)'}, svg), redraws = [], words = [];
   let run = true, speed = 1, t = 0, last = null, fitted = false, tick = () => {};
-  let drawn = 1, stale = false;            // drawn: 0..1 while the picture draws itself, before it moves
-  const INTRO = 2;                         // seconds
-  const small = () => innerWidth <= 600;   // phone: smaller lettering and margins
+  let drawn = 1, stale = false;
+  const INTRO = 2;
+  const small = () => innerWidth <= 600;
   const unit = () => { const v = svg.viewBox.baseVal; return v && v.width && svg.clientWidth ? Math.max(v.width / svg.clientWidth, v.height / svg.clientHeight) : 0.05; };
   const d = points => points.length ? 'M' + points.map(p => p.join(' ')).join(' L') : '';
-  const part = points => {                 // the first `drawn` fraction of a polyline, by length
+  const part = points => {
     if (drawn >= 1) return points;
     const sizes = points.slice(1).map((p, i) => Math.hypot(p[0] - points[i][0], p[1] - points[i][1]));
     let left = drawn * sizes.reduce((a, b) => a + b, 0); const out = points.slice(0, 1);
@@ -145,11 +151,11 @@ function Flat() {   // 2D drawing in world units with y pointing UP; same contro
     const draw = () => el.setAttribute('d', d(part(now)));
     draw(); redraws.push(draw); return {el, set: p => { now = p; draw(); }};
   }
-  function dash(points, color = 'var(--ink)', name) {          // guide line: heights, ranges, normals
+  function dash(points, color = 'var(--ink)', name) {
     const made = line(points, color, 1.5, name);
     made.el.setAttribute('stroke-dasharray', '6 6'); made.el.setAttribute('opacity', 0.7); return made;
   }
-  function dot(x, y, color = 'var(--accent)', radius = 7, name) {        // radius in screen pixels
+  function dot(x, y, color = 'var(--accent)', radius = 7, name) {
     const el = path(color, radius * 2, name); let now = [x, y];
     const draw = () => { el.setAttribute('d', `M${now[0]} ${now[1]} h0`); el.style.display = drawn < 1 ? 'none' : ''; };
     draw(); redraws.push(draw); return {el, set: (x, y) => { now = [x, y]; draw(); }};
@@ -161,15 +167,13 @@ function Flat() {   // 2D drawing in world units with y pointing UP; same contro
       el.setAttribute('d', d(part([[a, b], [c, e], wing(.45), [c, e], wing(-.45)]))); };
     draw(); redraws.push(draw); return {el, set: (...v) => { now = v; draw(); }};
   }
-  function text(words_, x, y, anchor = 'middle', dx = 0, dy = 0) {   // upright text, fixed size on screen
+  function text(words_, x, y, anchor = 'middle', dx = 0, dy = 0) {
     const el = make('text', {fill: 'var(--ink)', 'text-anchor': anchor, 'font-family': 'system-ui'}, world);
     el.textContent = words_;
     const draw = () => { const u = unit(); el.setAttribute('font-size', (small() ? 11 : 13) * u);
       el.setAttribute('transform', `translate(${x + dx * u} ${y - dy * u}) scale(1,-1)`); };
     draw(); words.push(draw); return el;
   }
-  // a measurement: end ticks, a double-headed line and its name. offset is in screen pixels;
-  // positive puts it to the left of the direction of travel from (x1,y1) to (x2,y2)
   function dimension(name, x1, y1, x2, y2, offset = -40, part_ = name.split('=')[0].trim()) {
     const group = make('g', {'data-part': part_}, world); let now = [x1, y1, x2, y2], words_ = name;
     const lines = [0, 1, 2].map(i => { const e = path('var(--accent)', i ? 1.5 : 2.5); group.append(e); return e; });
@@ -185,7 +189,7 @@ function Flat() {   // 2D drawing in world units with y pointing UP; same contro
       lines[0].setAttribute('d', d(part([h1, p, h2, p, q, h3, q, h4])));
       [[a, b], [c, e]].forEach(([x, y], i) => lines[i + 1].setAttribute('d',
         d(part([[x + nx * 4 * u * side, y + ny * 4 * u * side], [x + nx * (off + 8 * u * side), y + ny * (off + 8 * u * side)]]))));
-      const level = Math.abs(uy) < 0.7, gap = (level ? 16 : 10) * u * side;     // text goes on the outer side
+      const level = Math.abs(uy) < 0.7, gap = (level ? 16 : 10) * u * side;
       el.textContent = words_; el.style.display = drawn < 1 ? 'none' : '';
       el.setAttribute('text-anchor', level ? 'middle' : nx * side > 0 ? 'start' : 'end');
       el.setAttribute('font-size', (small() ? 12 : 15) * u);
@@ -196,8 +200,8 @@ function Flat() {   // 2D drawing in world units with y pointing UP; same contro
   }
   const nice = span => { const raw = span / 6, ten = 10 ** Math.floor(Math.log10(raw));
     return ten * [1, 2, 5, 10].find(k => k * ten >= raw); };
-  function axes({x = [0, 10], y = [0, 10], xName = 'x (m)', yName = 'y (m)'} = {}) {   // coordinate axes with numbers
-    const step = nice(Math.max(x[1] - x[0], y[1] - y[0]));   // same step on both, since the scale is the same
+  function axes({x = [0, 10], y = [0, 10], xName = 'x (m)', yName = 'y (m)'} = {}) {
+    const step = nice(Math.max(x[1] - x[0], y[1] - y[0]));
     const show = v => String(+v.toFixed(6));
     arrow(x[0], 0, x[1], 0, 'var(--ink)'); arrow(0, y[0], 0, y[1], 'var(--ink)');
     for (let i = Math.ceil(x[0] / step); i * step <= x[1] - step * 0.3; i++) {
@@ -213,7 +217,7 @@ function Flat() {   // 2D drawing in world units with y pointing UP; same contro
     text('0', 0, 0, 'end', -7, 18);
     text(xName, x[1], 0, 'start', 8, 4); text(yName, 0, y[1], 'middle', 0, -10);
   }
-  function label(text_, x, y) {          // label("Ball", handle) or label("text", x, y)
+  function label(text_, x, y) {
     const item = x?.el, l = {value: String(text_), on: false, set: s => l.value = String(s), text: () => l.value,
       at: () => { if (drawn < 1) return null;
         const m = (item || world).getScreenCTM?.(); if (!m || item?.style.display === 'none') return null;
@@ -221,7 +225,7 @@ function Flat() {   // 2D drawing in world units with y pointing UP; same contro
         return [m.a * p.x + m.c * p.y + m.e, m.b * p.x + m.d * p.y + m.f]; }};
     (window.tags ||= []).push(l); return l;
   }
-  function angle(text_, cx, cy, from, to, r) {        // degrees, anticlockwise from the +x axis
+  function angle(text_, cx, cy, from, to, r) {
     const arc = line([[cx, cy]], 'var(--accent)', 2), l = label(text_, cx, cy); l.near = true;
     const spot = deg => [cx + r * Math.cos(deg * Math.PI / 180), cy + r * Math.sin(deg * Math.PI / 180)];
     function set(from, to, words_) {
@@ -232,9 +236,9 @@ function Flat() {   // 2D drawing in world units with y pointing UP; same contro
     }
     set(from, to); return {el: arc.el, set};
   }
-  function fit() {                        // fill the frame, including everywhere things move
+  function fit() {
     const was = drawn; drawn = 1;
-    for (let pass = 0; pass < 3; pass++) {   // text size depends on the zoom, so settle it
+    for (let pass = 0; pass < 3; pass++) {
       let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
       for (const s of [0, 1, 2, 3, 4, 6, 8]) { tick(s, 0); redraw(); words.forEach(draw => draw()); const b = world.getBBox();
         x0 = Math.min(x0, b.x); y0 = Math.min(y0, b.y); x1 = Math.max(x1, b.x + b.width); y1 = Math.max(y1, b.y + b.height); }
@@ -245,10 +249,10 @@ function Flat() {   // 2D drawing in world units with y pointing UP; same contro
     drawn = was; tick(t, 0); redraw(); words.forEach(draw => draw());
   }
   const resize = () => { redraw(); words.forEach(draw => draw()); };
-  svg.onwheel = e => { e.preventDefault(); const v = svg.viewBox.baseVal, k = e.deltaY > 0 ? 1.1 : 0.9;
+  svg.onwheel = e => { if (embedded() && !e.ctrlKey) return; e.preventDefault(); const v = svg.viewBox.baseVal, k = e.deltaY > 0 ? 1.1 : 0.9;
     v.x += v.width * (1 - k) / 2; v.y += v.height * (1 - k) / 2; v.width *= k; v.height *= k; resize(); };
   svg.onpointermove = e => { if (!e.buttons) return; const v = svg.viewBox.baseVal; v.x -= e.movementX * unit(); v.y -= e.movementY * unit(); };
-  new ResizeObserver(() => requestAnimationFrame(() => stale = true)).observe(svg);      // screen turned, or the sliders took more room
+  new ResizeObserver(() => requestAnimationFrame(() => stale = true)).observe(svg);
   button('Pause', b => { run = !run; b.textContent = run ? 'Pause' : 'Play'; });
   button('Reset', () => { t = 0; restore(); fit(); drawn = 0; redraw(); });
   slider('Speed', 0.1, 2, 1, v => speed = v, 0.1);
