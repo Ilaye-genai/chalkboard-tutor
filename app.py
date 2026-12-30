@@ -27,9 +27,10 @@ def model(thinking):
         api_key=os.environ["DEEPSEEK_API_KEY"], timeout=180, temperature=0,
         extra_body={"thinking": {"type": "enabled" if thinking else "disabled"}})
 
-# The illustrator that draws the simulations: Gemini on OpenRouter
+# The illustrator that draws the simulations: Gemini on OpenRouter first, DeepSeek as the backup
 ILLUSTRATOR = "google/gemini-4-neon"
 MAX_TOKENS = 20000  # most one drawing reply may use, thinking included (about $0.15 on flex)
+GEMINI_WAIT = 150   # seconds to wait for Gemini before DeepSeek takes over
 GEMINI_OPTIONS = {"provider": {"only": ["google-ai-studio/flex"], "allow_fallbacks": False},
                   "reasoning": {"enabled": True}}
 
@@ -37,8 +38,8 @@ def gemini():
     key = os.getenv("OPENROUTER_API_KEY")
     if not key:
         raise RuntimeError("Drawing is not set up: add OPENROUTER_API_KEY")
-    # flex is cheaper but can be slow, so wait up to 10 minutes; draw() does the retrying
-    return AsyncOpenAI(base_url="https://openrouter.ai/api/v1", api_key=key, timeout=600, max_retries=0)
+    return AsyncOpenAI(base_url="https://openrouter.ai/api/v1", api_key=key,
+                       timeout=GEMINI_WAIT, max_retries=0)
 
 PROMPT = """You are a warm, patient tutor. Reply briefly in plain text.
 Put working and equations on the board with write_board (LaTeX between $ signs).
@@ -119,36 +120,47 @@ def write_board(lines: list[str]) -> str:
 
 current = ContextVar("current")
 
-async def draw(messages):
-    """One reply from the illustrator, tried again if flex is busy or sends nothing.
-    Returns the assistant message, with its reasoning, so a redraw can continue from it."""
-    client = gemini()
-    problem = "Gemini sent an empty reply"
+async def ask_gemini(messages):
+    """One try with Gemini. Returns the assistant message with its reasoning, or raises."""
+    response = await asyncio.wait_for(gemini().chat.completions.create(
+        model=ILLUSTRATOR, messages=messages, max_tokens=MAX_TOKENS, extra_body=GEMINI_OPTIONS), GEMINI_WAIT)
+    if not response.choices:  # OpenRouter can report a provider error this way
+        raise RuntimeError(str((response.model_extra or {}).get("error", "no reply")))
+    choice = response.choices[0]
+    if choice.finish_reason == "length" or not choice.message.content:
+        raise RuntimeError(f"unfinished or empty reply ({choice.finish_reason})")
+    kept = {"role": "assistant", "content": choice.message.content}
+    details = (choice.message.model_extra or {}).get("reasoning_details")
+    if details:
+        kept["reasoning_details"] = details  # passed back unmodified
+    return kept
+
+async def ask_deepseek(messages):
+    """The backup. Streamed, so a long wait does not end in an empty reply, and tried 3 times."""
+    plain = [(m["role"], m["content"]) for m in messages]  # without Gemini's reasoning
+    problem = "DeepSeek sent an empty reply"
     for attempt in range(3):
         try:
-            response = await client.chat.completions.create(
-                model=ILLUSTRATOR, messages=messages, max_tokens=MAX_TOKENS, extra_body=GEMINI_OPTIONS)
-            if not response.choices:  # OpenRouter can report a provider error this way
-                problem = str((response.model_extra or {}).get("error", problem))
-            elif response.choices[0].finish_reason == "length":
-                problem = "The drawing hit the MAX_TOKENS limit before it was finished"
-                break  # asking again would cost the same and be cut off again
-            elif response.choices[0].message.content:
-                reply = response.choices[0].message
-                kept = {"role": "assistant", "content": reply.content}
-                details = (reply.model_extra or {}).get("reasoning_details")
-                if details:
-                    kept["reasoning_details"] = details  # passed back unmodified
-                return kept
+            text = "".join([chunk.content async for chunk in model(True).astream(plain)
+                            if isinstance(chunk.content, str)])
+            if text.strip():
+                return {"role": "assistant", "content": text}
         except Exception as error:
             traceback.print_exc()
             problem = f"{type(error).__name__}: {error}"
-            if getattr(error, "status_code", None) == 402:  # not enough credit: retrying won't help
-                problem = "Not enough OpenRouter credit. Add credit or lower MAX_TOKENS in app.py"
-                break
         if attempt < 2:
-            await asyncio.sleep(5 * (attempt + 1))
+            await asyncio.sleep(2 * (attempt + 1))
     raise RuntimeError(problem)
+
+async def draw(messages, use_gemini):
+    """One reply from the illustrator. Returns (message, whether Gemini is still working)."""
+    if use_gemini:
+        try:
+            return await ask_gemini(messages), True
+        except Exception as error:  # stalled, busy, out of credit, cut off or no key
+            traceback.print_exc()
+            print(f"Gemini failed ({type(error).__name__}), DeepSeek is drawing instead")
+    return await ask_deepseek(messages), False
 
 async def illustrate(plan, view, question, session, out, labels):
     """The illustrator agent: draws while the tutor keeps teaching."""
@@ -161,8 +173,9 @@ async def illustrate(plan, view, question, session, out, labels):
         brief += "\n\nCurrent simulation (edit it if it fits the plan):\n" + previous["html"]
     try:
         messages = [{"role": "system", "content": rules()}, {"role": "user", "content": brief}]
+        use_gemini = True
         for attempt in range(2):
-            reply = await draw(messages)
+            reply, use_gemini = await draw(messages, use_gemini)  # once it fails, stay on DeepSeek
             html = clean(reply["content"])
             missing = broken(html.replace(LIBS, ""), view, labels) if html else ["no complete HTML"]
             if not missing:
@@ -195,9 +208,11 @@ async def show_simulation(scenario: str, view: Literal["2d", "3d"], parameters: 
     """Ask the illustrator to draw or change the simulation. Returns at once.
     This is the lesson plan: you must then teach exactly the same example.
     scenario: one or two sentences saying what happens, concretely.
-    view: "2d" when everything lies in one plane (projectiles, forces, circuits, ray optics,
-    graphs, waves, plane geometry) and "3d" only when depth matters (solids, torsion, machines,
-    orbits, fields in space, anatomy). If the student asks for 2D or 3D, obey them.
+    view: your choice, whichever explains best. "2d" when everything lies in one plane (projectiles, forces, circuits, ray optics,
+    graphs, waves, plane geometry) and "3d" when depth matters (solids, torsion, machines,
+    orbits, fields in space, anatomy),
+    or for a full scene of real objects on the ground (say so in scenario) when watching them move helps,
+    such as vehicles or colliding balls. If the student asks for 2D or 3D, obey them.
     parameters: every number the example depends on, constants such as g included. Use the
     student's numbers; where they gave none, choose sensible ones. Empty only if nothing varies.
     show: the parts, forces and results that must be drawn and labelled.

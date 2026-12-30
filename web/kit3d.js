@@ -334,3 +334,136 @@ function Flat() {   // 2D drawing in world units with y pointing UP; same contro
   requestAnimationFrame(frame);
   return {svg, world, line, dash, dot, arrow, dimension, axes, text, angle, label, slider, value, button, fit, animate: fn => tick = fn};
 }
+// ---- motion engine: exact physics, ready-made objects and a timeline, for a Stage()
+function Motion(S, {length = 10, from = 0} = {}) {   // the metres of travel that are on show
+  const k = 12 / length, X = m => (m - from - length / 2) * k, G = 9.81;
+  const paint = c => new THREE.MeshStandardMaterial({color: c, roughness: .6});
+  const mesh = (shape, color, parent = S.scene) => { const m = new THREE.Mesh(shape, paint(color)); parent.add(m); return m; };
+  const box = (w, h, d, color, x, y, z, parent) => { const m = mesh(new THREE.BoxGeometry(w, h, d), color, parent); m.position.set(x, y, z); return m; };
+
+  // ---------- the world. (Meshes must not be named ground, floor or grid: the stage hides those.)
+  function ground({every = length / 5, width = 4} = {}) {
+    box(12.8, .1, width, 0x0f1c36, 0, -.06, 0);
+    for (let m = from; m <= from + length + 1e-9; m += every) {
+      box(.04, .02, width, 0x4c8dff, X(m), 0, 0); S.label(+m.toFixed(2) + ' m', X(m), -.45, width / 2);
+    }
+  }
+  function marker(name, m) {
+    const post = box(.08, 1.4, .08, 0x9cc2ff, X(m), .7, -1.2); S.label(name, X(m), 1.7, -1.2);
+    return {set: n => post.position.x = X(n)};
+  }
+  function trail(color = 0x7dd3fc) {      // give it a function of time, it draws the path so far
+    const line = new THREE.Line(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({color})); S.scene.add(line);
+    return {draw: (at, t) => { line.geometry.dispose(); line.geometry = new THREE.BufferGeometry().setFromPoints(
+      Array.from({length: 61}, (_, i) => { const [x, z = 0] = [].concat(at(t * i / 60)); return new THREE.Vector3(X(x), .03, z * k); })); }};
+  }
+
+  // a measurement: a line with end ticks and words. x and z are metres, y is height in scene units
+  function dimension(text, a, b) {
+    const line = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({color: 0xe8edf7}));
+    const tag = S.label(text, 0, 0, 0); S.scene.add(line);
+    function set(a, b, words) {
+      const p = new THREE.Vector3(X(a[0]), a[1], a[2] * k), q = new THREE.Vector3(X(b[0]), b[1], b[2] * k);
+      const way = q.clone().sub(p), tick = Math.abs(way.y) > Math.abs(way.x) ? new THREE.Vector3(.15, 0, 0) : new THREE.Vector3(0, .15, 0);
+      line.geometry.dispose(); line.geometry = new THREE.BufferGeometry().setFromPoints(
+        [p, q, p.clone().sub(tick), p.clone().add(tick), q.clone().sub(tick), q.clone().add(tick)]);
+      tag.pos.copy(p).add(q).multiplyScalar(.5); if (words) tag.set(words);
+    }
+    set(a, b); return {set};
+  }
+
+  // ---------- objects. set(x, z) takes metres
+  function ball({radius = .5, color = 0x8ab6ff} = {}) {
+    const m = mesh(new THREE.SphereGeometry(1, 32, 20), color);
+    const o = {mesh: m, set: (x, z = 0) => { m.position.set(X(x), m.scale.y, z * k); },
+      size: r => { m.scale.setScalar(Math.max(r * k, .15)); }};
+    o.size(radius); o.set(from); return o;
+  }
+  function block({color = 0x1f468c, size = 1} = {}) {
+    const m = box(size * 1.4, size, size, color, 0, size / 2, 0);
+    return {mesh: m, set: (x, z = 0) => m.position.set(X(x), size / 2, z * k)};
+  }
+  function bicycle({color = 0x4c8dff} = {}) {   // enlarged so it can be seen; wheel size follows radius
+    const g = new THREE.Group(), frame = new THREE.Group(); S.scene.add(g); g.add(frame);
+    const wheel = () => { const w = new THREE.Group(); g.add(w);
+      mesh(new THREE.TorusGeometry(1, .09, 10, 40), 0xe8edf7, w);
+      for (let i = 0; i < 4; i++) box(2, .04, .04, 0x8fa3c8, 0, 0, 0, w).rotation.z = i * Math.PI / 4;
+      return w; };
+    const wheels = [wheel(), wheel()];
+    const bar = (a, b) => { const v = new THREE.Vector3(b[0] - a[0], b[1] - a[1], 0);
+      const m = mesh(new THREE.CylinderGeometry(.06, .06, v.length(), 8), color, frame);
+      m.position.set((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, 0);
+      m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), v.normalize()); };
+    // frame joints: rear hub, pedals, seat, handlebar post, front hub
+    const R = [-1.2, 0], P = [-.1, 0], Q = [-.45, .95], H = [.75, .95], F = [1.2, 0];
+    [[R, P], [R, Q], [P, Q], [P, H], [Q, H], [H, F]].forEach(([a, b]) => bar(a, b));
+    bar(H, [.65, 1.35]); bar(Q, [-.52, 1.15]); box(.4, .09, .2, 0x222a3a, -.52, 1.18, 0, frame);
+    let r = 1;
+    return {mesh: g,
+      radiusLine() { const x = from + length / 2 + (g.position.x + Math.max(1.2, r * 1.15)) / k; return [[x, 0, 1], [x, r, 1]]; },   // front wheel, for dimension()
+      size(radius) { r = radius * 2.5; wheels.forEach((w, i) => { w.scale.setScalar(r); w.position.set((i ? 1 : -1) * Math.max(1.2, r * 1.15), r, 0); });
+        frame.position.y = r; frame.scale.x = Math.max(1, r * 1.15 / 1.2); },
+      set(x, turned = 0, z = 0) { g.position.set(X(x), 0, z * k); wheels.forEach(w => w.rotation.z = -turned); }};
+  }
+
+  // ---------- physics
+  // straight line from x0 with speed u and acceleration a; braking stops at rest, never reverses
+  const line = ({x0 = 0, u = 0, a = 0}) => t => {
+    const s = a * u < 0 ? Math.min(t, -u / a) : t;
+    return {x: x0 + u * s + a * s * s / 2, v: u + a * s};
+  };
+  const slope = (deg, mu = 0) => { const q = deg * Math.PI / 180; return G * Math.max(0, Math.sin(q) - mu * Math.cos(q)); };
+  // a freely moving body on the flat, slowed by friction mu
+  const glide = (p, v, mu) => t => {
+    const speed = Math.hypot(...v), slow = mu * G, s = slow ? Math.min(t, speed / slow) : t;
+    const d = speed * s - slow * s * s / 2, now = speed - slow * s;
+    return {p: speed ? [p[0] + v[0] / speed * d, p[1] + v[1] / speed * d] : [...p],
+      v: speed ? [v[0] / speed * now, v[1] / speed * now] : [0, 0]};
+  };
+  // two balls (metres, kg, m/s as [x, z]); e = 1 elastic, e = 0 perfectly inelastic along the hit line
+  function collide({m1, m2, r1, r2, p1, v1, p2, v2 = [0, 0], e = 1, mu = 0, limit = 20}) {
+    const a = glide(p1, v1, mu), b = glide(p2, v2, mu);
+    const gap = t => { const A = a(t).p, B = b(t).p; return Math.hypot(B[0] - A[0], B[1] - A[1]) - r1 - r2; };
+    let hit = null;
+    for (let t = 0; t < limit; t += .002) if (gap(t + .002) <= 0) {
+      let lo = t, hi = t + .002;
+      for (let i = 0; i < 30; i++) { const mid = (lo + hi) / 2; gap(mid) > 0 ? lo = mid : hi = mid; }
+      hit = hi; break;
+    }
+    if (hit === null) return {time: null, at: t => ({a: a(t), b: b(t)}), after: null};
+    const A = a(hit), B = b(hit), d = Math.hypot(B.p[0] - A.p[0], B.p[1] - A.p[1]);
+    const n = [(B.p[0] - A.p[0]) / d, (B.p[1] - A.p[1]) / d];
+    const closing = (A.v[0] - B.v[0]) * n[0] + (A.v[1] - B.v[1]) * n[1], J = (1 + e) * closing / (1 / m1 + 1 / m2);
+    const u1 = [A.v[0] - J / m1 * n[0], A.v[1] - J / m1 * n[1]], u2 = [B.v[0] + J / m2 * n[0], B.v[1] + J / m2 * n[1]];
+    const c = glide(A.p, u1, mu), f = glide(B.p, u2, mu);
+    return {time: hit, after: {v1: u1, v2: u2}, at: t => t < hit ? {a: a(t), b: b(t)} : {a: c(t - hit), b: f(t - hit)}};
+  }
+
+  // ---------- the timeline: plays, can be dragged, and stops at key moments
+  function timeline({duration, events = () => [], draw}) {
+    let clock = 0, playing = true, rest = 0;
+    const out = S.value('Time'), note = S.value('Moment');
+    const show = () => { draw(clock); out(clock.toFixed(2) + ' s');
+      bar.value = clock / duration(); bar.nextSibling.textContent = bar.value;
+      const past = events().filter(e => e.t <= clock + 1e-6).pop(); note(past ? past.name : ''); };
+    const bar = S.slider('Timeline', 0, 1, 0, f => { playing = false; go.textContent = 'Continue'; clock = f * duration(); show(); }, .001, false);
+    const go = S.button('Stop here', () => { playing = !playing; if (clock >= duration()) clock = 0;
+      go.textContent = playing ? 'Stop here' : 'Continue'; });
+    addEventListener('kit-reset', () => { clock = 0; playing = true; go.textContent = 'Stop here'; show(); });
+    return {
+      restart() { clock = 0; playing = true; rest = 0; go.textContent = 'Stop here'; show(); },
+      update(t, dt) {
+        if (!dt) {                                  // the stage is measuring the picture
+          if ([0, 1, 2, 3, 4, 6, 8].includes(t)) draw(t / 8 * duration()); else show();
+          return;
+        }
+        if (!playing) return;
+        if (clock >= duration()) { rest += dt; if (rest > 1.5) { clock = 0; rest = 0; } return show(); }
+        const next = Math.min(clock + dt, duration()), stop = events().find(e => e.pause && e.t > clock && e.t <= next);
+        clock = stop ? stop.t : next;
+        if (stop) { playing = false; go.textContent = 'Continue'; }
+        show();
+      }};
+  }
+  return {ground, dimension, marker, trail, ball, block, bicycle, line, slope, collide, timeline, X, k};
+}

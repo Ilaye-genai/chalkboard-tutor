@@ -56,6 +56,9 @@ strong{font-weight:700}
 .box:focus-within{border-color:color-mix(in srgb,var(--accent) 55%,transparent)}
 textarea{display:block;flex:1;min-width:0;height:38px;max-height:160px;border:0;outline:0;resize:none;background:none;padding:7px 6px;font:inherit;font-size:16px;line-height:24px;color:inherit}
 textarea::placeholder{color:var(--soft)}
+textarea.live{opacity:.45;font-style:italic}                       /* words still being heard */
+textarea.done{animation:settle .45s ease-out}
+@keyframes settle{from{opacity:.45;transform:translateY(3px)}to{opacity:1;transform:none}}
 #send{width:38px;height:38px;border-radius:50%;display:flex;align-items:center;justify-content:center;background:var(--accent);color:#fff;transition:opacity .2s,transform .1s}
 #send:active{transform:scale(.93)}#send:disabled{opacity:.3;cursor:default}
 #preview{flex-basis:100%;display:flex;padding:7px 7px 3px}
@@ -310,6 +313,7 @@ function shrink(file) {          // phone photos are large, and Vercel rejects r
   });
 }
 async function submit() {
+  if ($('text').readOnly) return recorder?.stop();
   const image = photo, text = $('text').value.trim() || (image ? 'Please look at this.' : '');
   if (!text) return;
   fixes = 0; $('text').value = ''; attach(null);
@@ -336,31 +340,72 @@ async function choose(file) {
   try { attach(await shrink(file)); status('Ready'); } catch (e) { status('That picture could not be opened'); }
 }
 
-// ---- speaking: record, send to Whisper, put the words in the box to check before sending
+// ---- speaking: faint words appear while you talk, then Whisper's accurate text takes their place
 let recorder = null;
+// The browser's own speech-to-text gives instant words. Returns a stop function.
+// Where it is missing or unreliable (Firefox, Android), call `failed` so that Whisper does the preview.
+function listen(show, failed) {
+  const Ear = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!Ear || /android/i.test(navigator.userAgent)) { failed(); return () => {}; }
+  let on = true, kept = '', now = '';
+  const ear = new Ear();
+  ear.continuous = ear.interimResults = true;
+  ear.lang = navigator.language?.startsWith('en') ? navigator.language : 'en-US';
+  ear.onresult = e => { now = [...e.results].map(r => r[0].transcript).join(' '); if (on) show((kept + ' ' + now).trim()); };
+  ear.onerror = e => { if (on && e.error !== 'no-speech') { on = false; failed(); } };
+  ear.onend = () => { kept = (kept + ' ' + now).trim(); now = ''; if (on) try { ear.start(); } catch { on = false; failed(); } };
+  try { ear.start(); } catch { on = false; failed(); }
+  return () => { on = false; try { ear.abort(); } catch {} };
+}
+async function transcribe(sound) {
+  const res = await fetch('/transcribe', {method: 'POST', headers: {'Content-Type': sound.type}, body: sound});
+  const reply = await res.json(); if (!res.ok) throw new Error(reply.error);
+  return reply.text;
+}
 async function talk() {
   if (recorder) return recorder.stop();
   if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) return status('This browser cannot record sound');
   let stream;
+  $('mic').disabled = true;
   try { stream = await navigator.mediaDevices.getUserMedia({audio: true}); }
   catch (e) { return status('Allow the microphone for this site, then try again'); }
+  finally { $('mic').disabled = false; }
   speechSynthesis.cancel();
-  const parts = [], started = Date.now(); recorder = new MediaRecorder(stream, {audioBitsPerSecond: 32000});
+  const box = $('text'), typed = box.value.trim(), parts = [], started = Date.now();
+  const put = words => { box.value = [typed, words].filter(Boolean).join(' '); sized(); box.scrollTop = box.scrollHeight; };
+  recorder = new MediaRecorder(stream, {audioBitsPerSecond: 32000});
+  const sound = () => new Blob(parts, {type: recorder?.mimeType || parts[0]?.type || 'audio/webm'});
+  box.readOnly = true; box.classList.remove('done'); box.classList.add('live');
+
+  // preview: the browser first; if it gives nothing, ask Whisper about the recording so far every 4 s
+  let heard = '', poll = null, asking = false, finished = false;
+  const show = words => { if (!finished) { heard = words; put(words); } };
+  const useWhisper = () => { if (finished || poll) return;
+    poll = setInterval(async () => {
+      if (asking || !parts.length) return;
+      asking = true;
+      try { show(await transcribe(sound())); } catch {}   // a missed preview does not matter
+      asking = false;
+    }, 4000); };
+  const deaf = listen(show, useWhisper);
+  const silent = setTimeout(() => { if (!heard) useWhisper(); }, 6000);
+
   const tick = setInterval(() => { const s = Math.round((Date.now() - started) / 1000); status(`Listening… ${s}s. Tap the mic to stop`); if (s >= 120) recorder?.stop(); }, 500);
   recorder.ondataavailable = e => parts.push(e.data);
   recorder.onstop = async () => {
-    clearInterval(tick); stream.getTracks().forEach(t => t.stop());
-    const sound = new Blob(parts, {type: recorder.mimeType || 'audio/webm'}); recorder = null;
-    $('mic').classList.remove('on'); $('mic').disabled = true; status('Writing what you said…');
+    finished = true; deaf(); clearTimeout(silent); clearInterval(poll); clearInterval(tick);
+    stream.getTracks().forEach(t => t.stop());
+    const whole = sound(); recorder = null;
+    $('mic').classList.remove('on'); $('mic').disabled = true; status('Finishing your text…');
+    let words = heard, note = 'Ready';
     try {
-      const res = await fetch('/transcribe', {method: 'POST', headers: {'Content-Type': sound.type}, body: sound});
-      const reply = await res.json(); if (!res.ok) throw new Error(reply.error);
-      if (reply.text) { $('text').value = ($('text').value + ' ' + reply.text).trim(); sized(); status('Ready'); }
-      else status('I did not catch that. Try again');
-    } catch (e) { status(e.message || 'The recording could not be sent'); }
-    $('mic').disabled = false;
+      words = await transcribe(whole) || heard;
+      if (!words) note = 'I did not catch that. Try again';
+    } catch (e) { note = (e.message || 'The recording could not be sent') + (heard ? '. Check the text before sending' : ''); }
+    put(words); box.readOnly = false; box.classList.remove('live'); box.classList.add('done');
+    $('mic').disabled = false; status(note);
   };
-  recorder.start(); $('mic').classList.add('on'); status('Listening… Tap the mic to stop');
+  recorder.start(1000); $('mic').classList.add('on'); status('Listening… Tap the mic to stop');
 }
 const IDEAS = [
   ['Torsion', 'Twist a steel shaft', 'Show a solid steel shaft twisting in 3D under torque, then teach me.'],
@@ -628,5 +673,134 @@ look(); status('Ready');
     for (const [words, x, y] of v.text) g.fillText(words, x, y);
   }
   requestAnimationFrame(frame);
+})();
+</script><script>
+(() => {   // start screen: a labelled 3D simulation (bicycle hits ball, ball hits crate), taking turns with the drawings
+  const hello = document.getElementById('hello');
+  if (!hello) return;
+  const tag = document.createElement('script');
+  tag.src = 'https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js';
+  tag.onload = start; document.head.append(tag);     // if it cannot load, the drawings simply carry on
+
+  function start() {
+    let renderer;
+    try { renderer = new THREE.WebGLRenderer({antialias: true, alpha: true}); } catch { return; }
+    const intro = document.getElementById('intro'), wrap = document.createElement('div'), words = document.createElement('div');
+    hello.style.position = 'relative';
+    wrap.style.cssText = 'position:absolute;inset:0;display:flex;flex-direction:column;border-radius:20px;overflow:hidden;transition:opacity .8s;touch-action:pan-y;cursor:grab';
+    words.style.cssText = 'position:absolute;left:0;right:0;bottom:0;padding:10px;text-align:center;font:600 14px system-ui;color:var(--ink);background:color-mix(in srgb,var(--bg) 80%,transparent)';
+    const view = renderer.domElement; view.style.cssText = 'width:100%;height:100%'; view.setAttribute('role', 'img');
+    view.setAttribute('aria-label', '3D scene: a bicycle hits a ball, which hits a crate');
+    wrap.append(view, words); hello.append(wrap);
+    renderer.setPixelRatio(Math.min(devicePixelRatio, 2)); renderer.shadowMap.enabled = true;
+
+    const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(40, 1, .1, 200);
+    const sun = new THREE.DirectionalLight(0xffffff, .7); sun.position.set(4, 10, 6); sun.castShadow = true;
+    Object.assign(sun.shadow.camera, {left: -14, right: 14, top: 10, bottom: -10}); sun.shadow.mapSize.set(1024, 1024);
+    scene.add(sun, new THREE.HemisphereLight(0xdcefff, 0x16294d, .8));
+    const add = (shape, color, x = 0, y = 0, z = 0, parent = scene) => {
+      const m = new THREE.Mesh(shape, new THREE.MeshStandardMaterial({color, roughness: .7}));
+      m.position.set(x, y, z); m.castShadow = m.receiveShadow = true; parent.add(m); return m; };
+    const box = (w, h, d, c, x, y, z, p) => add(new THREE.BoxGeometry(w, h, d), c, x, y, z, p);
+    // ground with metre lines
+    box(60, .1, 3.4, 0x0f1c36, 0, -.06, 0);
+    for (let x = -20; x <= 20; x++) box(x % 5 ? .02 : .05, .02, 3.4, x % 5 ? 0x24406f : 0x4c8dff, x, 0, 0);
+    for (const z of [-1.7, 1.7]) box(60, .03, .04, 0x4c8dff, 0, 0, z);
+    // a rod between two points
+    const rod = (a, b, thick, color, parent) => { const from = new THREE.Vector3(...a), way = new THREE.Vector3(...b).sub(from);
+      const m = add(new THREE.CylinderGeometry(thick, thick, way.length(), 10), color, 0, 0, 0, parent);
+      m.position.copy(from).addScaledVector(way, .5); m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), way.normalize()); };
+    // bicycle and rider
+    const bike = new THREE.Group(); scene.add(bike); bike.scale.setScalar(.35 / .55);   // real size: 0.35 m wheels
+    const R = .55, wheels = [-.85, .85].map(x => { const w = new THREE.Group(); w.position.set(x, R, 0); bike.add(w);
+      add(new THREE.TorusGeometry(R - .05, .05, 10, 36), 0x9cc2ff, 0, 0, 0, w);
+      for (let i = 0; i < 4; i++) box(2 * R - .1, .018, .018, 0x6f9fe8, 0, 0, 0, w).rotation.z = i * Math.PI / 4;
+      return w; });
+    const rear = [-.85, R, 0], pedal = [-.1, R - .05, 0], seat = [-.32, 1.2, 0], head = [.55, 1.2, 0], front = [.85, R, 0];
+    for (const [a, b] of [[rear, pedal], [rear, seat], [pedal, seat], [pedal, head], [seat, head], [head, front]]) rod(a, b, .04, 0x4c8dff, bike);
+    rod(head, [.5, 1.45, 0], .03, 0x9cc2ff, bike); rod([.5, 1.45, -.25], [.5, 1.45, .25], .03, 0x9cc2ff, bike);
+    const hip = [-.32, 1.3, 0], neck = [.12, 1.95, 0];
+    rod(hip, neck, .14, 0x2f66c4, bike); add(new THREE.SphereGeometry(.2, 16, 12), 0x7fa9ee, .25, 2.2, 0, bike);
+    add(new THREE.SphereGeometry(.22, 16, 8, 0, 7, 0, 1.4), 0xcfe0ff, .25, 2.23, 0, bike);
+    for (const z of [-.16, .16]) { rod(neck, [.5, 1.45, z * 1.4], .05, 0x7fa9ee, bike);
+      rod(hip, [.12, 1.05, z], .08, 0x27508f, bike); rod([.12, 1.05, z], [-.1, .5, z], .06, 0x27508f, bike); }
+    // ball and crate
+    const r = .35, ball = add(new THREE.SphereGeometry(r, 28, 20), 0x8ab6ff, 0, r, 0);
+    for (let i = 0; i < 3; i++) add(new THREE.TorusGeometry(r, .022, 6, 36), 0xe8edf7, 0, 0, 0, ball).rotation[['x', 'y', 'z'][i]] = Math.PI / 2;
+    const crate = box(1, 1, 1, 0x1f468c, 0, .5, 0);
+    box(1.04, .1, 1.04, 0x4c8dff, 0, .25, 0, crate); box(1.04, .1, 1.04, 0x4c8dff, 0, -.25, 0, crate);
+
+    // ---- physics: momentum and restitution at each hit, friction slows things afterwards
+    const M = 80, m = .45, C = 1.5, u = 4, G = 9.81;
+    const kick = (1 + .7) * M / (M + m) * u;                    // ball speed after the bicycle hits it
+    const bikeAfter = u - m * kick / M;
+    const x0 = -6, ballAt = -2, crateAt = 3.5;
+    const t1 = (ballAt - r - (x0 + .9)) / u;               // bicycle reaches the ball
+    const slow = .05 * G, gap = crateAt - .5 - r - ballAt;
+    const t2 = (kick - Math.sqrt(kick * kick - 2 * slow * gap)) / slow;   // ball reaches the crate
+    const v = kick - slow * t2, back = (m - .2 * C) * v / (m + C), push = 1.2 * m * v / (m + C);
+    const glide = (s, speed, mu, t) => { const a = Math.sign(speed) * mu * G, q = Math.min(t, Math.abs(speed / a)); return s + speed * q - a * q * q / 2; };
+    const braking = 4.5;                                     // m/s² of braking after the hit
+
+    let angle = .25, drag = null;
+    view.addEventListener('pointerdown', e => { drag = e.clientX; view.setPointerCapture(e.pointerId); });
+    view.addEventListener('pointermove', e => { if (drag !== null) { angle = Math.max(-1.1, Math.min(1.1, angle - (e.clientX - drag) * .008)); drag = e.clientX; } });
+    view.onpointerup = view.onpointercancel = () => drag = null;
+
+    // ---- measurements: lines and words laid over the 3D picture
+    const NS = 'http://www.w3.org/2000/svg', sheet = document.createElementNS(NS, 'svg');
+    sheet.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;pointer-events:none'; wrap.append(sheet);
+    const make = (tag, css) => { const e = document.createElementNS(NS, tag); e.style.cssText = css; sheet.append(e); return e; };
+    const sizes = Array.from({length: 5}, () => ({line: make('path', 'fill:none;stroke:var(--ink);stroke-width:1.3'),
+      text: make('text', 'fill:var(--ink);stroke:var(--bg);stroke-width:4px;paint-order:stroke;font:600 12px system-ui;text-anchor:middle')}));
+    const spot = p => { const q = new THREE.Vector3(...p).project(camera); return [(q.x + 1) / 2 * view.clientWidth, (1 - q.y) / 2 * view.clientHeight]; };
+    function size(n, words_, from, to, dy = -6) {
+      const [a, b] = spot(from), [c, d] = spot(to), len = Math.hypot(c - a, d - b) || 1, nx = -(d - b) / len * 5, ny = (c - a) / len * 5;
+      sizes[n].line.setAttribute('d', `M${a} ${b}L${c} ${d}M${a - nx} ${b - ny}L${a + nx} ${b + ny}M${c - nx} ${d - ny}L${c + nx} ${d + ny}`);
+      const t = sizes[n].text; t.textContent = words_; t.setAttribute('x', (a + c) / 2); t.setAttribute('y', (b + d) / 2 + dy);
+    }
+    function measure(bx, x, c) {
+      size(0, 'Wheel radius 0.35 m', [bx + .54, 0, .25], [bx + .54, .35, .25], 24);
+      size(1, 'Height 1.56 m', [bx - 1.15, 0, 0], [bx - 1.15, 1.56, 0]);
+      size(2, `Travelled ${(bx - x0).toFixed(1)} m`, [x0, 0, 2.3], [bx, 0, 2.3], 16);
+      size(3, `Ball to crate ${Math.max(0, c - .5 - x - r).toFixed(2)} m`, [x + r, 0, 1.2], [c - .5, 0, 1.2], 16);
+      size(4, 'Crate 1.00 m', [c + .75, 0, .5], [c + .75, 1, .5]);
+    }
+
+    function draw(t) {
+      const after = Math.max(0, t - t1), brake = Math.min(after, bikeAfter / braking);
+      const bx = t < t1 ? x0 + u * t : x0 + u * t1 + bikeAfter * brake - braking * brake * brake / 2;
+      bike.position.x = bx; wheels.forEach(w => w.rotation.z = -(bx - x0) / .35);
+      let x = ballAt, c = crateAt, speed = 0;
+      if (t >= t1 && after < t2) { x = ballAt + kick * after - slow * after * after / 2; speed = kick - slow * after; }
+      if (after >= t2) { const s = after - t2; x = glide(crateAt - .5 - r, back, .05, s); c = glide(crateAt, push, .35, s);
+        speed = Math.max(0, Math.abs(back) - slow * s); }
+      ball.position.x = x; ball.rotation.z = -(x - ballAt) / r; crate.position.x = c;
+      words.textContent = t < t1 ? `Bicycle and rider: ${M} kg at ${u} m/s`
+        : after < t2 ? `Hit! The light ball flies off at ${speed.toFixed(1)} m/s`
+        : `The ball pushes the ${C} kg crate, which slides ${(c - crateAt).toFixed(2)} m`;
+      const look = Math.max(-2.5, Math.min(1.5, (bx + x) / 2 + .5)), far = camera.aspect < 1.3 ? 14.5 : 10.5;
+      camera.position.set(look + Math.sin(angle) * far, 4, Math.cos(angle) * far); camera.lookAt(look, .6, 0);
+      camera.updateMatrixWorld();
+      renderer.render(scene, camera);
+      measure(bx, x, c);
+    }
+
+    const calm = matchMedia('(prefers-reduced-motion: reduce)').matches, LOOP = t1 + t2 + 3.5, SHOW = 2 * LOOP, REST = 18;
+    let last = null, clock = 0;
+    function frame(now) {
+      if (!view.isConnected) { renderer.dispose(); renderer.forceContextLoss(); return; }   // the lesson has started
+      clock += last === null ? 0 : Math.min((now - last) / 1000, .05); last = now;
+      const turn = clock % (SHOW + REST), on = calm || turn < SHOW;
+      wrap.style.opacity = on ? 1 : 0; wrap.style.pointerEvents = on ? 'auto' : 'none'; intro.style.opacity = on ? 0 : 1;
+      intro.style.transition = 'opacity .8s';
+      const w = wrap.clientWidth, h = wrap.clientHeight;
+      if (w && h && (view.width !== Math.floor(w * renderer.getPixelRatio()) || view.height !== Math.floor(h * renderer.getPixelRatio()))) {
+        renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); }
+      if (on) draw(calm ? t1 : turn % LOOP);
+      requestAnimationFrame(frame);
+    }
+    requestAnimationFrame(frame);
+  }
 })();
 </script>

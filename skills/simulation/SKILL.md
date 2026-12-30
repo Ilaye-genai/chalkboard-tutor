@@ -19,7 +19,7 @@ Both are already loaded: add NO script src. Both add pause, reset and speed.
 * 2D motion and graphs ALWAYS have `S.axes(...)` with units. Circuits, optics diagrams and plane shapes do not need axes.
 * Every length the question asks about or the lesson names (range, height, distance, radius, focal length, extension, wavelength) gets `S.dimension`, with its name and value written on it, so a student who does not know the word can see what it means. A pointer label is not enough. The number of dimensions does not count towards the 8 labels.
 * Use dashed guides for other reference lines (normal line, level of the peak).
-* No floor, grid or background. Never set a page background or your own colours.
+* No grid or background. Add ground only when something travels along it, with M.ground (below). Never set a page background or your own colours.
 
 ## Controls
 Never make your own panels, buttons, inputs or CSS for them.
@@ -41,6 +41,39 @@ Use these helpers. Do not append your own SVG unless no helper can draw it.
 ## 3D (THREE r128, no CapsuleGeometry; keep objects about 6 units across)
 S.scene.add(mesh); mesh.name = "Piston"; S.label("Piston", mesh)
 const a = S.angle("30°", [cx,cy,cz], [ax,ay,az], [bx,by,bz])
+
+## Motion engine (3D only) - use it for 3D vehicles, rolling or sliding things, and collisions
+A full scene (ground, objects, timeline) is for when seeing things move on a surface helps. Other 3D ideas (solids, fields, orbits) need no ground.
+Colours in a scene: the kit's blues and white only. Tell two objects apart with light and dark blue (0x8ab6ff, 0x1f468c).
+ALWAYS measure what the lesson names (distance, height, radius) with a labelled line:
+const d = M.dimension("Distance = 20 m", [x1, y, z], [x2, y, z]); d.set(a, b, "new words")   // x, z metres; y scene units
+M.dimension("Radius = 0.35 m", ...bike.radiusLine())   // call d.set(...bike.radiusLine(), words) inside draw
+const S = Stage(), M = Motion(S, {length: 20, from: 0});   // metres of travel on show; every x, z below is in metres
+M.ground({every: 5}); M.marker("A", 0); const B = M.marker("B", 20); B.set(15)
+const ball = M.ball({radius: 0.5}); ball.set(x, z); ball.size(r)
+const block = M.block(); block.set(x, z)
+const bike = M.bicycle(); bike.size(wheelRadius); bike.set(x, wheelAngleRadians)
+const path = M.trail(); path.draw(t => x or [x, z], t)
+const at = M.line({x0, u, a}); at(t) -> {x, v}     // uniform speed or acceleration; braking stops
+M.slope(angleDeg, mu) -> acceleration down a slope (tilt and draw the slope yourself)
+const hit = M.collide({m1, m2, r1, r2, p1: [x, z], v1: [vx, vz], p2: [x, z], v2: [0, 0], e: 1, mu: 0});
+  // hit.time (null = they miss), hit.at(t) -> {a: {p, v}, b: {p, v}}, hit.after -> {v1, v2}
+  // For a glancing hit give p1 and p2 different z values.
+const run = M.timeline({duration: () => seconds, events: () => [{t, name: "Collision", pause: true}], draw: t => {...}});
+S.animate((t, dt) => run.update(t, dt));   // required; put ALL movement inside draw(t)
+Call run.restart() after a slider changes the physics. Label objects with S.label("1 kg", ball.mesh).
+Show the results with S.value: distance, time, speeds, momentum before and after.
+Object sizes may be enlarged to be seen; say so.
+
+Example (bicycle: a bigger wheel at the same turning rate arrives sooner):
+const S = Stage(), M = Motion(S, {length: 100}); let r = 0.35, n = 2;   // radius m, turns per second
+M.ground({every: 20}); M.marker("A", 0); M.marker("B", 100);
+const bike = M.bicycle(); bike.size(r); S.label("Bicycle", bike.mesh);
+const v = () => 2 * Math.PI * r * n, T = () => 100 / v(), speed = S.value("Speed"), took = S.value("A to B");
+const show = () => { speed(v().toFixed(2) + " m/s"); took(T().toFixed(1) + " s"); };
+const run = M.timeline({duration: T, events: () => [{t: T(), name: "Reached B"}], draw: t => bike.set(v() * t, 2 * Math.PI * n * t)});
+S.slider("Wheel radius (m)", 0.25, 0.5, r, x => { r = x; bike.size(r); show(); run.restart(); });
+show(); S.animate((t, dt) => run.update(t, dt));
 
 ## Colours
 2D: only var(--ink) and var(--accent). 3D: light colours.
