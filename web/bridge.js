@@ -28,6 +28,22 @@
     if (verb === 'set') { el.value = rest.slice(1).join(' ');
       for (const type of ['input', 'change']) el.dispatchEvent(new Event(type, {bubbles: true})); }
   }
+  // ---- neat writing: m/s^2 shows a small raised 2, v_0 a small lowered 0, wherever it is on the drawing
+  const small = (from, to) => Object.fromEntries([...from].map((c, i) => [c, [...to][i]]));
+  const raised = small('0123456789+-−n', '⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻⁻ⁿ'), lowered = small('0123456789aeoxhklmnpstij', '₀₁₂₃₄₅₆₇₈₉ₐₑₒₓₕₖₗₘₙₚₛₜᵢⱼ');
+  const swap = (s, map) => [...s].every(c => map[c]) ? [...s].map(c => map[c]).join('') : null;
+  const neat = s => s
+    .replace(/\^\{([-+−]?\d+|n)\}|\^\(([-+−]?\d+)\)|\^([-+−]?\d+|n(?![A-Za-z]))/g, (all, a, b, c) => swap(a || b || c, raised) ?? all)
+    .replace(/(?<=(?:^|[^A-Za-z])[A-Za-zΑ-ω])_(?:\{(\w{1,4})\}|([A-Za-z0-9])(?![A-Za-z0-9_]))/g, (all, a, b) => swap(a || b, lowered) ?? (a || b));
+  function polish(node) {
+    if (node.nodeType === 3) { if (/SCRIPT|STYLE/i.test(node.parentNode?.nodeName)) return;
+      const better = neat(node.nodeValue); if (better !== node.nodeValue) node.nodeValue = better; }
+    else if (!/SCRIPT|STYLE/i.test(node.nodeName)) node.childNodes.forEach(polish);
+  }
+  new MutationObserver(changes => changes.forEach(c => c.type === 'characterData' ? polish(c.target) : c.addedNodes.forEach(polish)))
+    .observe(document.documentElement, {childList: true, subtree: true, characterData: true});
+  polish(document.documentElement);
+
   // ---- labels: names sit at the sides, joined to their part by a long pointer line ----
   const tags = window.tags ||= [], zoom = () => +document.documentElement.style.zoom || 1;
   let layer, lines, showing = true;

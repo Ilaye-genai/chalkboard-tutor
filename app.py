@@ -12,6 +12,7 @@ from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from langchain_openai import ChatOpenAI
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.config import get_stream_writer
+from openai import AsyncOpenAI
 from pydantic import BaseModel
 from chem import tools as chem_tools
 from contextvars import Context, ContextVar
@@ -21,9 +22,22 @@ load_dotenv()
 HERE = os.path.dirname(os.path.abspath(__file__))  # works wherever the server is started from
 
 def model(thinking):
+    """DeepSeek: the tutor that explains (and the screenshot check)."""
     return ChatOpenAI(model="deepseek-flash", base_url="https://api.deepseek.com",
         api_key=os.environ["DEEPSEEK_API_KEY"], timeout=180, temperature=0,
         extra_body={"thinking": {"type": "enabled" if thinking else "disabled"}})
+
+# The illustrator that draws the simulations: Gemini on OpenRouter
+ILLUSTRATOR = "google/gemini-4-neon"
+GEMINI_OPTIONS = {"provider": {"only": ["google-ai-studio/flex"], "allow_fallbacks": False},
+                  "reasoning": {"enabled": True}}
+
+def gemini():
+    key = os.getenv("OPENROUTER_API_KEY")
+    if not key:
+        raise RuntimeError("Drawing is not set up: add OPENROUTER_API_KEY")
+    # flex is cheaper but can be slow, so wait up to 10 minutes; draw() does the retrying
+    return AsyncOpenAI(base_url="https://openrouter.ai/api/v1", api_key=key, timeout=600, max_retries=0)
 
 PROMPT = """You are a warm, patient tutor. Reply briefly in plain text.
 Put working and equations on the board with write_board (LaTeX between $ signs).
@@ -49,7 +63,8 @@ When the student should choose, type, tick or set values (a short answer, inputs
 a self-check, what to study next), call show_ui to give them real controls instead of asking them to
 type. Then stop and wait; their answer arrives as their next message.
 Check numbers with run_python. If any tool returns an error, fix the cause and
-call it again (at most 3 tries). Never use markdown. One short step per board line,
+call it again (at most 3 tries). To stress a key idea, wrap those few words in **double
+asterisks**; use no other markdown. One short step per board line,
 and never draw diagrams with text characters. Teach one step, then ask the student a question."""
 
 SKILL = os.path.join(HERE, "skills", "simulation", "SKILL.md")
@@ -103,22 +118,29 @@ def write_board(lines: list[str]) -> str:
 
 current = ContextVar("current")
 
-async def draw(brief):
-    """One reply from the illustrator. Streamed, so a long wait does not end in an empty
-    reply, and tried again if DeepSeek drops it or sends nothing."""
-    problem = "DeepSeek sent an empty reply"
+async def draw(messages):
+    """One reply from the illustrator, tried again if flex is busy or sends nothing.
+    Returns the assistant message, with its reasoning, so a redraw can continue from it."""
+    client = gemini()
+    problem = "Gemini sent an empty reply"
     for attempt in range(3):
         try:
-            messages = [("system", rules()), ("user", brief)]
-            text = "".join([chunk.content async for chunk in model(True).astream(messages)
-                            if isinstance(chunk.content, str)])
-            if text.strip():
-                return text
+            response = await client.chat.completions.create(
+                model=ILLUSTRATOR, messages=messages, extra_body=GEMINI_OPTIONS)
+            if not response.choices:  # OpenRouter can report a provider error this way
+                problem = str((response.model_extra or {}).get("error", problem))
+            elif response.choices[0].message.content:
+                reply = response.choices[0].message
+                kept = {"role": "assistant", "content": reply.content}
+                details = (reply.model_extra or {}).get("reasoning_details")
+                if details:
+                    kept["reasoning_details"] = details  # passed back unmodified
+                return kept
         except Exception as error:
             traceback.print_exc()
             problem = f"{type(error).__name__}: {error}"
         if attempt < 2:
-            await asyncio.sleep(2 * (attempt + 1))
+            await asyncio.sleep(5 * (attempt + 1))
     raise RuntimeError(problem)
 
 async def illustrate(plan, view, question, session, out, labels):
@@ -131,15 +153,18 @@ async def illustrate(plan, view, question, session, out, labels):
     if previous and previous["view"] == view:  # an old 3D drawing must not steer a new 2D one
         brief += "\n\nCurrent simulation (edit it if it fits the plan):\n" + previous["html"]
     try:
+        messages = [{"role": "system", "content": rules()}, {"role": "user", "content": brief}]
         for attempt in range(2):
-            html = clean(await draw(brief))
+            reply = await draw(messages)
+            html = clean(reply["content"])
             missing = broken(html.replace(LIBS, ""), view, labels) if html else ["no complete HTML"]
             if not missing:
                 break
             if attempt == 0:
                 print("Redrawing:", ", ".join(missing))
                 send("status", "Improving the drawing…")
-            brief += "\nYour last attempt broke the rules: " + ", ".join(missing) + ". Fix that."
+            messages += [reply, {"role": "user", "content": "Your last attempt broke the rules: "
+                         + ", ".join(missing) + ". Send the complete fixed HTML file."}]
         if not html:
             raise ValueError("no drawing came back")
         last[session] = {"html": html.replace(LIBS, ""), "view": view}

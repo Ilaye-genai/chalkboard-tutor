@@ -1,4 +1,6 @@
 function chem(d) {
+  // H2SO4 is written with small 2 and 4; the big numbers in front of a formula stay as they are
+  d.title = d.title.replace(/(?<=[A-Za-z)\]])\d+/g, n => [...n].map(k => '₀₁₂₃₄₅₆₇₈₉'[k]).join(''));
   const S = Stage(), group = new THREE.Group(); S.scene.add(group);
   const look = {H: [0xffffff, .28, 'Hydrogen'], C: [0x8a8a8a, .42, 'Carbon'], N: [0x6f8cff, .4, 'Nitrogen'],
     O: [0xff5a5a, .4, 'Oxygen'], F: [0x8cff8c, .36, 'Fluorine'], S: [0xffdd33, .5, 'Sulfur'],
@@ -7,7 +9,7 @@ function chem(d) {
     Mg: [0x8ab800, .5, 'Magnesium'], Ca: [0x3dcc3d, .6, 'Calcium'], Ba: [0x00aa55, .65, 'Barium'], Al: [0xbfa6a6, .5, 'Aluminium'],
     Zn: [0x7d80b0, .5, 'Zinc'], Fe: [0xe06633, .5, 'Iron'], Cu: [0xc88033, .5, 'Copper'], Ag: [0xdddddd, .55, 'Silver'],
     Pb: [0x575961, .6, 'Lead']};
-  const ion = (e, q) => !q ? e : e + (Math.abs(q) > 1 ? Math.abs(q) : '') + (q > 0 ? '\u207a' : '\u207b');  // Na⁺, Ca2⁺, Cl⁻
+  const ion = (e, q) => !q ? e : e + (Math.abs(q) > 1 ? '⁰¹²³⁴⁵⁶⁷⁸⁹'[Math.abs(q)] : '') + (q > 0 ? '⁺' : '⁻');  // Na⁺, Ca²⁺, Cl⁻
   const atoms = d.atoms.map(a => {
     const [color, radius, name] = look[a.e] || [0xdd77ff, .5, a.e];
     const mesh = new THREE.Mesh(new THREE.SphereGeometry(radius, 32, 24), new THREE.MeshStandardMaterial({color}));

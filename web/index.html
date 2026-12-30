@@ -27,6 +27,7 @@ details{position:relative}summary{list-style:none}summary::-webkit-details-marke
 #chat p.err{color:#ff9d94;background:color-mix(in srgb,#e5484d 12%,transparent);border-radius:14px;padding:10px 16px}
 #chat p.quiz button{display:block;margin:8px 0 0;padding:8px 16px;border:1px solid var(--line);border-radius:99px;text-align:left}
 #chat p.quiz button:hover{border-color:var(--accent)}
+strong{font-weight:700}
 .katex-display{overflow-x:auto;overflow-y:hidden}
 .card{border:1px solid var(--line);border-radius:20px;overflow:hidden;background:var(--bg)}
 .card header{min-height:40px;padding:0 8px 0 16px;justify-content:space-between;font-size:13px;color:var(--soft);border-bottom:1px solid var(--line)}
@@ -183,10 +184,25 @@ function maths(el) {
   try { renderMathInElement(el, {throwOnError: false, delimiters:[{left:'$$',right:'$$',display:true},{left:'\\[',right:'\\]',display:true},
     {left:'\\(',right:'\\)',display:false},{left:'$',right:'$',display:false}]}); } catch (e) { console.warn(e); }
 }
-function tidy(text, done) {           // no markdown, no big gaps, no half-typed formulas
-  let s = text.replace(/\*\*/g, '').replace(/^#{1,6} +/gm, '').replace(/[ \t]+$/gm, '').replace(/\n{3,}/g, '\n\n').trim();
+function tidy(text, done) {           // no headings or big gaps, no half-typed formulas
+  let s = text.replace(/^#{1,6} +(.+)$/gm, '**$1**').replace(/^[ \t]*[-*] +/gm, '• ').replace(/[ \t]+$/gm, '').replace(/\n{3,}/g, '\n\n').trim();
   if (!done) { const marks = [...s.matchAll(/(?<!\\)\$+/g)]; if (marks.length % 2) s = s.slice(0, marks.at(-1).index).trimEnd(); }
   return s;
+}
+function rich(el, text) {             // *emphasis* and **emphasis** become bold, formulas are typeset
+  const formulas = [];                // set aside first, so a * inside a formula is left alone
+  const safe = String(text).replace(/\$\$[\s\S]+?\$\$|\\\[[\s\S]+?\\\]|\\\([\s\S]+?\\\)|(?<!\\)\$[^$\n]+?\$/g,
+    f => '\u0000' + (formulas.push(f) - 1) + '\u0000');
+  const back = s => s.replace(/\u0000(\d+)\u0000/g, (_, i) => formulas[i]);
+  const mark = /(?<![\w*])(\*{1,3})(?![\s*])([^\n]*?[^\s*])\1(?![\w*])|`([^`\n]+)`/g;
+  const plain = s => back(s.replace(/\*\*/g, ''));      // a ** still waiting for its partner is not shown
+  let from = 0; el.textContent = '';
+  for (const m of safe.matchAll(mark)) {
+    el.append(plain(safe.slice(from, m.index)), make(m[3] ? 'code' : 'strong', '', back(m[3] || m[2])));
+    from = m.index + m[0].length;
+  }
+  el.append(plain(safe.slice(from)));
+  maths(el);
 }
 function say(text) {
   if ($('aloud').checked) speechSynthesis.speak(new SpeechSynthesisUtterance(text.replace(/[$\\{}*_^]/g, ' ')));
@@ -202,11 +218,12 @@ function newTurn(shown, hidden, picture) {
 }
 function add(turn, text, cls) { const p = make('p', cls, text); turn.body.append(p); return p; }
 function quiz(turn, {q, options, correct, why}) {
-  const box = add(turn, q, 'line quiz'), result = make('div');
-  options.forEach((o, i) => { const b = make('button', '', o);
-    b.onclick = () => { result.textContent = (i === correct ? 'Correct. ' : 'Not quite. Try again. '); if (i === correct) result.textContent += why; maths(result); };
+  const box = add(turn, '', 'line quiz'), asked = make('span'), result = make('div');
+  box.append(asked); rich(asked, q);
+  options.forEach((o, i) => { const b = make('button'); rich(b, o);
+    b.onclick = () => rich(result, i === correct ? 'Correct. ' + why : 'Not quite. Try again.');
     box.append(b); });
-  box.append(result); maths(box);
+  box.append(result);
 }
 function panel(turn, messages) {      // an A2UI surface the tutor built; what the student presses goes back to it
   const box = make('div', 'surface'); turn.body.append(box);
@@ -227,13 +244,13 @@ async function ask(text, {image, shown, fix} = {}) {
   let doing = 'Thinking', failed = '', card = null, checkIt = false;
   const timer = setInterval(() => status(doing + ' (' + Math.round((Date.now() - start) / 1000) + 's)'), 500);
   const slotCard = () => { if (!card) { card = fix || newCard(turn); if (fix) waiting(card, 'Improving the drawing…'); } return card; };
-  const write = (r, done) => { const s = tidy(r.raw, done); if (!s) return; r.p ??= add(turn, ''); r.p.textContent = s; maths(r.p); };
+  const write = (r, done) => { const s = tidy(r.raw, done); if (!s) return; r.p ??= add(turn, ''); rich(r.p, s); };
   const events = {
     drawing: data => { slotCard(); doing = data; },
     simulation: data => { const c = slotCard(); checkIt = !/chem\(\{/.test(data);
       if (fix) return fill(c, data);
       c.html = data; waiting(c, 'Diagram ready. Writing the explanation…'); },   // it opens once the words are in
-    board: lines => lines.forEach(l => maths(add(turn, l, 'line'))),
+    board: lines => lines.forEach(l => rich(add(turn, '', 'line'), l)),
     quiz: data => quiz(turn, data),
     a2ui: data => panel(turn, data),
     status: data => { doing = data || 'Thinking'; if (data) add(turn, data, 'step'); },
