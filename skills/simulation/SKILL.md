@@ -73,3 +73,10 @@ S.animate(t => {
   v.set(x, y, x + 0.3 * u * Math.cos(rad()), y + 0.3 * (u * Math.sin(rad()) - g * now));
   out(now.toFixed(2) + " s");
 });
+
+## The lesson plan
+The brief carries a LESSON PLAN. The tutor is explaining that exact example while you draw, so:
+* Draw that scenario. Never swap in a different example.
+* Make one S.slider for each parameter, with exactly the given label, start value and range.
+* Calculate every position and result from those sliders.
+* Draw and label every item listed under SHOW.

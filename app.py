@@ -27,6 +27,9 @@ def model(thinking):
 
 PROMPT = """You are a warm, patient tutor. Reply briefly in plain text.
 Put working and equations on the board with write_board (LaTeX between $ signs).
+Teach ONE concrete example. Before drawing, settle its scenario and every number. If the student
+gave none, choose sensible ones yourself instead of asking. Pass them to show_simulation, open your
+explanation by saying them (Let us take ...), and use those same numbers and names everywhere.
 Use show_simulation whenever seeing it helps, and call it again to change it.
 When the student asks to see, show or draw something, or the problem is physical
 or geometric, show it with the right tool FIRST, in the same turn, before explaining.
@@ -55,8 +58,8 @@ def rules():
     """Design rules, read only when something is being drawn."""
     return open(SKILL, encoding="utf-8").read()
 
-def broken(html, view):
-    found = []
+def broken(html, view, labels=()):
+    found = [f'no slider labelled exactly "{label}"' for label in labels if label not in html]
     wanted, other = ("Flat", "Stage") if view == "2d" else ("Stage", "Flat")
     if not re.search(rf"\b{wanted}\(", html) or re.search(rf"\b{other}\(", html):
         found.append(f"this must be a {view.upper()} drawing made with {wanted}()")
@@ -118,22 +121,24 @@ async def draw(brief):
             await asyncio.sleep(2 * (attempt + 1))
     raise RuntimeError(problem)
 
-async def illustrate(request, view, question, session, out):
+async def illustrate(plan, view, question, session, out, labels):
     """The illustrator agent: draws while the tutor keeps teaching."""
     send = lambda kind, data: out.put_nowait({"type": kind, "data": data})
     wanted = "Flat" if view == "2d" else "Stage"
-    brief = (f"Student's question:\n{question}\n\nWhat to draw:\n{request}\n\n"
+    brief = (f"Student's question:\n{question}\n\n{plan}\n\n"
              f"This must be {view.upper()}: use const S = {wanted}();")
     previous = last.get(session)
     if previous and previous["view"] == view:  # an old 3D drawing must not steer a new 2D one
-        brief += "\n\nCurrent simulation (edit it if relevant):\n" + previous["html"]
+        brief += "\n\nCurrent simulation (edit it if it fits the plan):\n" + previous["html"]
     try:
         for attempt in range(2):
             html = clean(await draw(brief))
-            missing = broken(html.replace(LIBS, ""), view) if html else ["no complete HTML"]
+            missing = broken(html.replace(LIBS, ""), view, labels) if html else ["no complete HTML"]
             if not missing:
                 break
-            send("status", "Illustrator is redrawing: " + ", ".join(missing))
+            if attempt == 0:
+                print("Redrawing:", ", ".join(missing))
+                send("status", "Improving the drawing…")
             brief += "\nYour last attempt broke the rules: " + ", ".join(missing) + ". Fix that."
         if not html:
             raise ValueError("no drawing came back")
@@ -143,15 +148,40 @@ async def illustrate(request, view, question, session, out):
         traceback.print_exc()
         send("error", f"Drawing failed: {error}")
 
-async def show_simulation(request: str, view: Literal["2d", "3d"]) -> str:
+class Parameter(BaseModel):
+    """One number of the example, which the student can change with a slider."""
+    name: str   # what it is, with its symbol: "Launch speed u". Never just "Speed".
+    value: float
+    min: float
+    max: float
+    unit: str = ""
+
+def slider_label(p):
+    return f"{p.name} ({p.unit})" if p.unit else p.name
+
+async def show_simulation(scenario: str, view: Literal["2d", "3d"], parameters: list[Parameter], show: list[str]) -> str:
     """Ask the illustrator to draw or change the simulation. Returns at once.
-    view is "2d" when everything lies in one plane (projectiles, forces, circuits, ray optics,
+    This is the lesson plan: you must then teach exactly the same example.
+    scenario: one or two sentences saying what happens, concretely.
+    view: "2d" when everything lies in one plane (projectiles, forces, circuits, ray optics,
     graphs, waves, plane geometry) and "3d" only when depth matters (solids, torsion, machines,
-    orbits, fields in space, anatomy). If the student asks for 2D or 3D, obey them."""
+    orbits, fields in space, anatomy). If the student asks for 2D or 3D, obey them.
+    parameters: every number the example depends on, constants such as g included. Use the
+    student's numbers; where they gave none, choose sensible ones. Empty only if nothing varies.
+    show: the parts, forces and results that must be drawn and labelled.
+    For a follow-up, pass the whole plan again with only what changed."""
     out, tasks, question, session = current.get()
-    out.put_nowait({"type": "drawing", "data": "Illustrator is drawing while I solve…"})
-    tasks.append(asyncio.create_task(illustrate(request, view, question, session, out), context=Context()))
-    return "The illustrator has started. Solve now; do not wait for it or operate it in this turn."
+    labels = [slider_label(p) for p in parameters]
+    numbers = "\n".join(f'- slider "{label}": start {p.value:g}, from {p.min:g} to {p.max:g}'
+                        for p, label in zip(parameters, labels))
+    plan = (f"LESSON PLAN (the tutor is explaining exactly this)\nScenario: {scenario}\n"
+            f"Parameters:\n{numbers or '- none'}\nSHOW: {'; '.join(show)}")
+    out.put_nowait({"type": "drawing", "data": "Drawing your simulation…"})
+    tasks.append(asyncio.create_task(illustrate(plan, view, question, session, out, labels), context=Context()))
+    ids = ", ".join(re.sub(r"[^a-z0-9_]+", "-", label.lower()) for label in labels)
+    return (plan + f"\nSlider ids: {ids or 'none'}\n"
+            "The illustrator has started on this plan. Explain this example and no other, with these numbers "
+            "and names. Solve now; do not wait for the drawing or operate it in this turn.")
 
 async def run_python(code: str) -> str:
     """Run Python (numpy, scipy, sympy) to check maths. Print the results."""
