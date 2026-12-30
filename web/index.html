@@ -41,7 +41,7 @@ details{position:relative}summary{list-style:none}summary::-webkit-details-marke
 .surface p{margin:0!important;white-space:normal!important}
 .surface{border:1px solid var(--line);border-radius:20px;padding:14px;background:var(--panel)}.surface.used{opacity:.55;pointer-events:none}
 .surface{--a2ui-color-background:var(--panel);--a2ui-color-on-background:var(--ink);--a2ui-color-surface:var(--bg);--a2ui-color-on-surface:var(--ink);--a2ui-color-primary:var(--accent);--a2ui-color-on-primary:#04112b;--a2ui-color-secondary:var(--panel);--a2ui-color-on-secondary:var(--ink);--a2ui-color-border:var(--line);--a2ui-color-input:var(--bg);--a2ui-color-on-input:var(--ink)}
-#hello{margin:auto 0}#intro{display:block;width:100%;height:clamp(240px,52vh,480px)}
+#hello{margin:auto 0}#intro{display:block;width:100%;height:clamp(240px,52vh,480px);touch-action:none}
 #starters{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-bottom:8px;transition:opacity .35s,transform .35s}
 #starters.swap{opacity:0;transform:translateY(6px)}
 #starters button{display:flex;flex-direction:column;justify-content:flex-start;gap:2px;height:82px;overflow:hidden;padding:9px 11px;border:1px solid var(--line);border-radius:16px;background:var(--panel);text-align:left;line-height:1.35}
@@ -50,12 +50,21 @@ details{position:relative}summary{list-style:none}summary::-webkit-details-marke
 #chips{display:flex;gap:8px;overflow-x:auto;margin-bottom:8px;scrollbar-width:none}.fresh #chips{display:none}
 #chips button{flex:none;border:1px solid var(--line);border-radius:99px;padding:4px 14px;font-size:13px;color:var(--soft)}#chips button:hover{color:var(--ink);border-color:var(--accent)}
 #status{font-size:12.5px;color:var(--soft);margin:0 8px 6px}#status:empty{display:none}
-.box{border:1px solid var(--line);border-radius:28px;background:var(--panel);display:flex;align-items:flex-end;gap:4px;padding:7px;box-shadow:0 8px 30px #0005;transition:border-color .2s}
+.box{border:1px solid var(--line);border-radius:28px;background:var(--panel);display:flex;flex-wrap:wrap;align-items:flex-end;gap:4px;padding:7px;box-shadow:0 8px 30px #0005;transition:border-color .2s}
 .box:focus-within{border-color:color-mix(in srgb,var(--accent) 55%,transparent)}
 textarea{display:block;flex:1;min-width:0;height:38px;max-height:160px;border:0;outline:0;resize:none;background:none;padding:7px 6px;font:inherit;font-size:16px;line-height:24px;color:inherit}
 textarea::placeholder{color:var(--soft)}
 #send{width:38px;height:38px;border-radius:50%;display:flex;align-items:center;justify-content:center;background:var(--accent);color:#fff;transition:opacity .2s,transform .1s}
 #send:active{transform:scale(.93)}#send:disabled{opacity:.3;cursor:default}
+#preview{flex-basis:100%;display:flex;padding:7px 7px 3px}
+.thumb{position:relative;width:68px;height:68px}.thumb>button{width:100%;height:100%;border-radius:14px;overflow:hidden;border:1px solid var(--line)}
+.thumb img{display:block;width:100%;height:100%;object-fit:cover}
+.thumb>button.drop{position:absolute;top:-7px;right:-7px;width:23px;height:23px;border-radius:50%;background:var(--ink);color:var(--bg);border:2px solid var(--bg);font:700 12px/1 system-ui;display:flex;align-items:center;justify-content:center}
+#chat button.sent{align-self:flex-end;flex:none;max-width:62%;border-radius:18px;overflow:hidden;border:1px solid var(--line)}.sent img{display:block;max-width:100%;max-height:220px}
+#viewer{position:fixed;inset:0;z-index:40;display:flex;align-items:center;justify-content:center;background:#000e;padding:16px}
+#viewer img{max-width:100%;max-height:100%;border-radius:10px}#viewer button{position:absolute;top:12px;right:12px;width:40px;height:40px;border-radius:50%;background:#ffffff22;color:#fff;font-size:18px}
+#mic.on{background:var(--accent);color:#fff;animation:pulse 1.4s ease-in-out infinite}#mic:disabled{opacity:.35}
+@keyframes pulse{50%{box-shadow:0 0 0 7px color-mix(in srgb,var(--accent) 22%,transparent)}}
 .busy .box{border-color:color-mix(in srgb,var(--accent) 55%,transparent)}
 @media(max-width:600px){#chat{padding:10px 10px}#chat p.me{max-width:90%}}
 @media(prefers-reduced-motion:reduce){#starters{transition:none}}
@@ -79,10 +88,12 @@ textarea::placeholder{color:var(--soft)}
   <div id="hello"><canvas id="intro" role="img" aria-label="Diagrams being drawn and simulated"></canvas></div>
 </div></main>
 <div class="composer"><div id="starters"></div><div id="chips"></div><div id="status"></div>
-  <div class="box"><label class="tool" title="Attach a picture"><input id="file" type="file" accept="image/*" hidden><svg class="icon" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></label>
+  <div class="box"><div id="preview" hidden></div><label class="tool" title="Attach a picture"><input id="file" type="file" accept="image/*" hidden><svg class="icon" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></label>
     <textarea id="text" rows="1" placeholder="Ask anything…"></textarea>
+    <button id="mic" class="tool" title="Speak" aria-label="Speak your question"><svg class="icon" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
     <button id="send" title="Send" aria-label="Send" disabled><svg class="icon" viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></svg></button></div>
 </div>
+<div id="viewer" hidden><img alt="Your picture, enlarged"><button title="Close" aria-label="Close">✕</button></div>
 <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
 <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/mhchem.min.js"></script>
 <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js"></script>
@@ -166,10 +177,11 @@ function tidy(text, done) {           // no markdown, no big gaps, no half-typed
 function say(text) {
   if ($('aloud').checked) speechSynthesis.speak(new SpeechSynthesisUtterance(text.replace(/[$\\{}*_^]/g, ' ')));
 }
-function newTurn(shown, hidden) {
+function newTurn(shown, hidden, picture) {
   if (hidden) return {box: make('div'), slot: make('div'), body: make('div')};   // a repair: change the drawing only
   $('hello')?.remove(); $('starters')?.remove(); document.body.classList.remove('fresh');
   const box = make('div', 'turn live'), me = make('p', 'me', shown), slot = make('div'), body = make('div', 'body');
+  if (picture) { const sent = make('button', 'sent'), img = make('img'); img.src = picture; img.alt = 'Picture you sent'; sent.onclick = () => enlarge(picture); sent.append(img); box.append(sent); }
   box.append(me, slot, body); $('column').querySelector('.live')?.classList.remove('live'); $('column').append(box);
   $('chat').scrollTop += box.getBoundingClientRect().top - $('chat').getBoundingClientRect().top - 8;   // read from the question down
   return {box, slot, body};
@@ -197,7 +209,7 @@ function panel(turn, messages) {      // an A2UI surface the tutor built; what t
 async function ask(text, {image, shown, fix} = {}) {
   if (busy) { queue.push([text, {image, shown, fix}]); status('Queued: I will answer this next'); return; }
   busy = true; document.body.classList.add('busy');
-  const turn = newTurn(shown || text, !!fix), replies = new Map(), start = Date.now();
+  const turn = newTurn(shown || text, !!fix, image), replies = new Map(), start = Date.now();
   let doing = 'Thinking', failed = '', card = null, checkIt = false;
   const timer = setInterval(() => status(doing + ' (' + Math.round((Date.now() - start) / 1000) + 's)'), 500);
   const slotCard = () => { if (!card) { card = fix || newCard(turn); if (fix) waiting(card, 'Improving the drawing…'); } return card; };
@@ -267,12 +279,57 @@ function shrink(file) {          // phone photos are large, and Vercel rejects r
   });
 }
 async function submit() {
-  const f = $('file').files[0], text = $('text').value.trim() || (f ? 'Please look at this.' : '');
+  const image = photo, text = $('text').value.trim() || (image ? 'Please look at this.' : '');
   if (!text) return;
-  fixes = 0; $('text').value = '';
-  if (!f) { sized(); return ask(text); }
-  $('file').value = ''; sized();
-  try { ask(text, {image: await shrink(f)}); } catch (e) { status('That picture could not be opened'); }
+  fixes = 0; $('text').value = ''; attach(null);
+  ask(text, image ? {image} : {});
+}
+
+// ---- the picture waiting to be sent: a thumbnail you can open or remove
+let photo = null;
+function enlarge(src) { $('viewer').querySelector('img').src = src; $('viewer').hidden = false; }
+$('viewer').onclick = e => { if (e.target.tagName !== 'IMG') $('viewer').hidden = true; };
+addEventListener('keydown', e => { if (e.key === 'Escape') $('viewer').hidden = true; });
+function attach(picture) {
+  photo = picture; $('file').value = ''; $('preview').hidden = !picture; $('preview').replaceChildren();
+  if (picture) {
+    const thumb = make('div', 'thumb'), view = make('button'), img = make('img'), drop = make('button', 'drop', '✕');
+    img.src = picture; img.alt = 'Picture to send'; view.title = 'View picture'; view.onclick = () => enlarge(picture); view.append(img);
+    drop.title = 'Remove picture'; drop.setAttribute('aria-label', 'Remove picture'); drop.onclick = () => attach(null);
+    thumb.append(view, drop); $('preview').append(thumb);
+  }
+  sized();
+}
+async function choose(file) {
+  if (!file) return;
+  try { attach(await shrink(file)); status('Ready'); } catch (e) { status('That picture could not be opened'); }
+}
+
+// ---- speaking: record, send to Whisper, put the words in the box to check before sending
+let recorder = null;
+async function talk() {
+  if (recorder) return recorder.stop();
+  if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) return status('This browser cannot record sound');
+  let stream;
+  try { stream = await navigator.mediaDevices.getUserMedia({audio: true}); }
+  catch (e) { return status('Allow the microphone for this site, then try again'); }
+  speechSynthesis.cancel();
+  const parts = [], started = Date.now(); recorder = new MediaRecorder(stream, {audioBitsPerSecond: 32000});
+  const tick = setInterval(() => { const s = Math.round((Date.now() - started) / 1000); status(`Listening… ${s}s. Tap the mic to stop`); if (s >= 120) recorder?.stop(); }, 500);
+  recorder.ondataavailable = e => parts.push(e.data);
+  recorder.onstop = async () => {
+    clearInterval(tick); stream.getTracks().forEach(t => t.stop());
+    const sound = new Blob(parts, {type: recorder.mimeType || 'audio/webm'}); recorder = null;
+    $('mic').classList.remove('on'); $('mic').disabled = true; status('Writing what you said…');
+    try {
+      const res = await fetch('/transcribe', {method: 'POST', headers: {'Content-Type': sound.type}, body: sound});
+      const reply = await res.json(); if (!res.ok) throw new Error(reply.error);
+      if (reply.text) { $('text').value = ($('text').value + ' ' + reply.text).trim(); sized(); status('Ready'); }
+      else status('I did not catch that. Try again');
+    } catch (e) { status(e.message || 'The recording could not be sent'); }
+    $('mic').disabled = false;
+  };
+  recorder.start(); $('mic').classList.add('on'); status('Listening… Tap the mic to stop');
 }
 const IDEAS = [
   ['Torsion', 'Twist a steel shaft', 'Show a solid steel shaft twisting in 3D under torque, then teach me.'],
@@ -320,11 +377,12 @@ for (const [name, text] of [
 }
 function sized() {                     // the box grows with the words; the arrow wakes when there is something to send
   const t = $('text'); t.style.height = 'auto'; t.style.height = Math.min(160, t.scrollHeight) + 'px';
-  $('send').disabled = !t.value.trim() && !$('file').files.length;
+  $('send').disabled = !t.value.trim() && !photo;
 }
 $('text').oninput = sized;
 $('send').onclick = submit; $('text').onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); submit(); } };
-$('file').onchange = () => { status($('file').files[0] ? 'Picture attached: ' + $('file').files[0].name : 'Ready'); sized(); };
+$('file').onchange = () => choose($('file').files[0]);
+$('mic').onclick = talk;
 $('theme').onclick = () => {
   const dark = $('bg').value === '#06080d';
   $('bg').value = dark ? '#f7f9fc' : '#06080d'; $('ink').value = dark ? '#0f172a' : '#e8edf7'; $('accent').value = dark ? '#2563eb' : '#4c8dff';
@@ -338,8 +396,8 @@ $('save').onclick = () => print();
 look(); status('Ready');
 </script>
 <script>
-(() => {   // opening animation: a diagram draws itself, then runs; a new one every few seconds
-  const cv = document.getElementById('intro'), g = cv.getContext('2d'), P = Math.PI, HOLD = 7, DRAW = 2.4;
+(() => {   // opening animation: flat diagrams and 3D models draw themselves and run, in a set order
+  const cv = document.getElementById('intro'), g = cv.getContext('2d'), P = Math.PI, HOLD = 7, DRAW = 2.2;
   const path = (f, n = 80) => Array.from({length: n + 1}, (_, i) => f(i / n));
   const arc = (x, y, r, a = 0, b = 2 * P) => path(u => [x + r * Math.cos(a + (b - a) * u), y + r * Math.sin(a + (b - a) * u)], 48);
   const at = (x, y, r, a) => [x + r * Math.cos(a), y + r * Math.sin(a)];
@@ -374,14 +432,58 @@ look(); status('Ready');
     const C = [B[0] + k * dx / far + h * dy / far, B[1] + k * dy / far - h * dx / far];
     return {O, D, B, C, mid: [(B[0] + C[0]) / 2, (B[1] + C[1]) / 2]};
   };
-  // Each scene: still lines (drawn once), pose(t) for moving lines, dots(t), links(t) dashed, text(t)
+  // ---- 3D: world points (y up) seen by a camera that sways, and that the student can drag
+  const ring = (c, r, plane = 'xz', n = 36) => path(u => { const a = u * 2 * P, p = r * Math.cos(a), q = r * Math.sin(a);
+    return plane === 'xz' ? [c[0] + p, c[1], c[2] + q] : plane === 'xy' ? [c[0] + p, c[1] + q, c[2]] : [c[0], c[1] + p, c[2] + q]; }, n);
+  const floor = y => [-2, -1, 0, 1, 2].flatMap(i => [[[-190, y, i * 60], [190, y, i * 60]], [[i * 95, y, -120], [i * 95, y, 120]]]);
+  const gear = (cx, r, teeth, turn) => {
+    const face = z => toothed(cx, 0, r, teeth, turn, 9).map(([x, y]) => [x, y, z]), front = face(-18), back = face(18);
+    return [[front, 1], [back, 0], ...front.filter((_, i) => i % 2 === 0).map((p, i) => [[p, back[i * 2]], 0, 1]),
+      [ring([cx, 0, -18], 14, 'xy'), 1], [[[cx, 0, -60], [cx, 0, 60]], 0],
+      ...[0, 1, 2].map(i => [[[cx, 0, -18], [...at(cx, 0, r - 12, turn + i * 2 * P / 3), -18]], 0])];
+  };
+  // Flat scenes: still lines, pose(t) moving lines, dots(t), links(t), text(t).  Solid ones: space(t) in 3D.
   const scenes = [
-    {name: 'Engineering · piston and crankshaft',
-     still: [[[[250,135],[480,135],[480,245],[250,245]]], [arc(150, 190, 62)]],
-     pose: t => { const C = at(150, 190, 62, t * 2.6), x = C[0] + Math.sqrt(175 * 175 - (C[1] - 190) ** 2);
-       return [[[[150,190], C], 1], [[C, [x, 190]], 1], [box(x - 28, 139, 56, 102)], [arc(150, 190, 9)]]; },
-     dots: t => { const C = at(150, 190, 62, t * 2.6); return [C, [C[0] + Math.sqrt(175 * 175 - (C[1] - 190) ** 2), 190], [150, 190]]; },
-     text: () => [['crankshaft',112,290], ['connecting rod',200,110], ['piston',345,270], ['cylinder',410,110]]},
+    {name: 'Physics · projectile motion',
+     still: [[[[40,300],[560,300]]], [[[60,300],[60,60]]], [path(u => [60 + 460 * u, 300 - 760 * u * (1 - u)]), 1],
+       [head([60,300], [107,223]), 1], [arc(60, 300, 40, -1.03, 0)]],
+     dots: t => [(u => [60 + 460 * u, 300 - 760 * u * (1 - u)])(t * .45 % 1)],
+     text: () => [['θ',106,285], ['v₀',74,226], ['maximum height',232,95], ['range',270,325]]},
+    {name: 'Engineering · piston and crankshaft', floor: -150,
+     space: t => { const a = t * 2.6, pin = [50 * Math.cos(a), -75 + 50 * Math.sin(a), 0], y = pin[1] + Math.sqrt(140 * 140 - pin[0] ** 2), O = [0, -75, 0];
+       const wall = [[0, 48], [48, 0], [0, -48], [-48, 0]].map(([x, z]) => [[[x, 0, z], [x, 150, z]], 0]);
+       const skirt = [0, 1, 2, 3, 4, 5, 6, 7].map(i => { const x = 43 * Math.cos(i * P / 4), z = 43 * Math.sin(i * P / 4); return [[[x, y - 18, z], [x, y + 18, z]], 1, 1.5]; });
+       return {lines: [[ring([0, 0, 0], 48), 0], [ring([0, 150, 0], 48), 0], ...wall, [ring([0, y - 18, 0], 43), 1], [ring([0, y + 18, 0], 43), 1], ...skirt,
+           [[pin, [0, y, 0]], 1, 5], [[O, pin], 1, 6], [[[0, -75, -65], [0, -75, 65]], 0, 4], [ring([0, -75, -45], 66, 'xy'), 0],
+           ...[0, 1, 2].map(i => [[[0, -75, -45], [66 * Math.cos(a + i * 2 * P / 3), -75 + 66 * Math.sin(a + i * 2 * P / 3), -45]], 0])],
+         dots: [O, pin, [0, y, 0]], text: [['cylinder', [70, 140, 0]], ['piston', [72, y, 0]], ['crankshaft', [85, -95, 0]]]}; }},
+    {name: 'Engineering · electric circuit',
+     still: [[[[100,90],[285,90]]], [[[285,60],[285,120]], 1], [[[305,75],[305,105]], 1], [[[305,90],[500,90],[500,150]]],
+       [[[500,150],[518,160],[482,176],[518,192],[482,208],[518,222],[500,232]], 1], [[[500,232],[500,290],[100,290],[100,90]]]],
+     dots: t => path(i => loop(i + t * .12), 16).slice(1),
+     text: () => [['battery',268,45], ['resistor',528,196], ['current flow',255,275]]},
+    {name: 'Mechanics · spring and mass', floor: -62,
+     space: t => { const x = 40 + 80 * Math.cos(3 * t), from = -190, to = x - 32;
+       const coil = path(u => { const a = u * 20 * P; return [from + (to - from) * u, -30 + 27 * Math.sin(a), 27 * Math.cos(a)]; }, 200);
+       const face = z => [[x - 32, -62, z], [x + 32, -62, z], [x + 32, 2, z], [x - 32, 2, z], [x - 32, -62, z]];
+       const wall = [[from, -62, -60], [from, 60, -60], [from, 60, 60], [from, -62, 60], [from, -62, -60]];
+       return {lines: [[wall, 0], [coil, 1, 2.5], [face(-32), 1], [face(32), 1],
+           ...[[-32, -62], [32, -62], [32, 2], [-32, 2]].map(([dx, y]) => [[[x + dx, y, -32], [x + dx, y, 32]], 1]),
+           [[[40, -62, 0], [40, 55, 0]], 0, 1]],
+         dots: [[x, -30, -32]], text: [['equilibrium', [8, 75, 0]], ['F = −kx', [-25, -105, -60]]]}; }},
+    {name: 'Chemistry · methane molecule', floor: -130,
+     space: () => { const H = [[1, 1, 1], [1, -1, -1], [-1, 1, -1], [-1, -1, 1]].map(v => v.map(n => n * 68));
+       const bend = path(u => { const m = H[0].map((n, i) => n * (1 - u) + H[2][i] * u), size = Math.hypot(...m); return m.map(n => n * 58 / size); }, 24);
+       return {lines: [...H.map(h => [[[0, 0, 0], h], 1, 4]), [bend, 0]], balls: [[[0, 0, 0], 30, 1], ...H.map(h => [h, 18, 0])], dots: [],
+         text: [['C', [-6, -6, -30]], ...H.map(h => ['H', [h[0] + 20, h[1] + 14, h[2]]]), ['109.5°', [-22, 82, 0]]]}; }},
+    {name: 'Mathematics · the sine wave',
+     still: [[arc(130, 180, 80)], [[[250,180],[575,180]]], [[[250,80],[250,280]]], [path(u => [250 + 320 * u, 180 - 80 * Math.sin(4 * P * u)]), 1]],
+     dots: t => { const q = t * 2.2; return [[130 + 80 * Math.cos(q), 180 - 80 * Math.sin(q)], [250 + 320 * (q % (4 * P)) / (4 * P), 180 - 80 * Math.sin(q)]]; },
+     links: t => { const q = t * 2.2, a = [130 + 80 * Math.cos(q), 180 - 80 * Math.sin(q)]; return [[[130,180], a], [a, [250 + 320 * (q % (4 * P)) / (4 * P), a[1]]]]; },
+     text: () => [['unit circle',95,292], ['y = sin x',390,75]]},
+    {name: 'Engineering · meshing gears', floor: -125,
+     space: t => ({lines: [...gear(-72, 80, 18, t), ...gear(62, 53, 12, P / 12 - t * 1.5)], dots: [[-72, 0, -18], [62, 0, -18]],
+       text: [['driver · 18 teeth', [-300, 70, 0]], ['driven · 12 teeth', [70, -122, 0]], ['they turn opposite ways', [-95, 130, 0]]]})},
     {name: 'Mechanics · friction on a slope',
      still: [[[[60,310],[540,310]]]],
      pose: t => { const {deg, spot, s} = slope(t), c = spot(s, 30), N = spot(s, 100), f = spot(s + 75, 30);
@@ -391,28 +493,32 @@ look(); status('Ready');
      text: t => { const {deg, sliding, spot, s} = slope(t), c = spot(s, 30), N = spot(s, 100), f = spot(s + 75, 30);
        return [['θ = ' + Math.round(deg) + '°',172,298], ['mg',c[0] + 8,c[1] + 76], ['N',N[0] - 6,N[1] - 8], ['f',f[0] + 6,f[1] - 4],
          [sliding ? 'sliding: gravity wins' : 'held by friction',80,70]]; }},
+    {name: 'Strength of materials · torsion', floor: -110,
+     space: t => { const twist = 1.2 * Math.sin(1.8 * t), end = 175;
+       const fibre = k => path(u => { const a = k * P / 6 + twist * u; return [-end + 2 * end * u, 55 * Math.cos(a), 55 * Math.sin(a)]; }, 30);
+       const torque = path(u => { const a = -0.3 + u * 4.2 * (twist < 0 ? -1 : 1); return [end + 14, 80 * Math.cos(a), 80 * Math.sin(a)]; }, 30);
+       const a = torque.at(-4), b = torque.at(-1), tip = [b, b.map((n, i) => n + (a[i] - n) * 1.6 + (i === 1 ? 9 : 0)), a];
+       const wall = [[-end, -80, -80], [-end, 80, -80], [-end, 80, 80], [-end, -80, 80], [-end, -80, -80]];
+       return {lines: [[wall, 0], ...Array.from({length: 12}, (_, k) => [fibre(k), k % 3 === 0 ? 1 : 0, k % 3 === 0 ? 3 : 1.2]),
+           ...[-end, -end / 2, 0, end / 2, end].map(x => [ring([x, 0, 0], 55, 'yz'), 0]),
+           [tip, 1], [torque, 1], [[[end, 0, 0], [end, 55 * Math.cos(twist), 55 * Math.sin(twist)]], 1]],
+         dots: [], text: [['fixed end', [-end - 25, 108, 0]], ['torque T', [end - 20, 108, 0]], ['twist angle φ = ' + Math.round(Math.abs(twist) * 57.3) + '°', [-120, -138, -55]]]}; }},
     {name: 'Engineering · belt drive',
      still: [[belt, 1], [arc(160, 180, 82)], [arc(440, 180, 37)]],
      pose: t => [...spokes(160, 180, 82, t * 1.4), ...spokes(440, 180, 37, t * 2.8)],
      dots: t => Array.from({length: 7}, (_, i) => along(belt, t * 126 + i * length(belt) / 7)),
      text: () => [['driver',136,305], ['driven',416,265], ['small pulley turns twice as fast',190,55]]},
+    {name: 'Physics · two waves interfering',
+     space: t => { const height = (x, z) => 17 * (Math.sin(Math.hypot(x + 70, z) / 17 - 5 * t) + Math.sin(Math.hypot(x - 70, z) / 17 - 5 * t));
+       const span = path(u => -170 + 340 * u, 36), rows = path(u => -130 + 260 * u, 10);
+       return {lines: [...rows.map(z => [span.map(x => [x, height(x, z), z]), 1, 1.4]), ...rows.map(x => x * 1.3).map(x => [rows.map(z => [x, height(x, z), z]), 0, 1])],
+         dots: [[-70, height(-70, 0), 0], [70, height(70, 0), 0]], text: [['two sources', [-48, 100, 0]]]}; }},
     {name: 'Engineering · chain and sprockets',
      still: [[chain]],
      pose: t => [[toothed(170, 180, 72, 24, t * 1.2, 6), 1], [toothed(440, 180, 36, 12, t * 2.4, 6), 1],
        ...spokes(170, 180, 66, t * 1.2, 5), ...spokes(440, 180, 30, t * 2.4)],
      dots: t => Array.from({length: Math.floor(length(chain) / 24)}, (_, i) => along(chain, t * 90 + i * length(chain) / Math.floor(length(chain) / 24))),
      text: () => [['24 teeth',138,296], ['12 teeth',408,260], ['chain',290,95]]},
-    {name: 'Engineering · meshing gears',
-     still: [],
-     pose: t => [[toothed(215, 185, 96, 18, t, 10), 1], [toothed(377, 185, 64, 12, P / 12 - t * 1.5, 10)],
-       ...spokes(215, 185, 80, t), ...spokes(377, 185, 50, -t * 1.5), [arc(215, 185, 14)], [arc(377, 185, 12)]],
-     dots: () => [[215,185], [377,185]],
-     text: () => [['driver · 18 teeth',150,325], ['driven · 12 teeth',360,290], ['they turn opposite ways',215,45]]},
-    {name: 'Mechanics · spring and mass',
-     still: [[[[90,110],[90,240],[540,240]]], [[[330,110],[330,135]]]],
-     pose: t => { const x = 330 + 90 * Math.cos(3 * t); return [[spring(90, x - 34, 205), 1], [box(x - 34, 171, 68, 68), 1], [head([x, 150], [x - (x - 330) * .7, 150])]]; },
-     dots: t => [[330 + 90 * Math.cos(3 * t), 205]],
-     text: () => [['equilibrium',290,100], ['F = −kx',270,285]]},
     {name: 'Mechanics · pulley lifting a load',
      still: [[[[220,45],[380,45]]], [[[300,45],[300,95]]], [arc(300, 95, 46), 1]],
      pose: t => { const y = 215 - 55 * Math.sin(1.8 * t), hand = 215 + 55 * Math.sin(1.8 * t);
@@ -430,65 +536,65 @@ look(); status('Ready');
      still: [[[[180,270],[400,270]]], [path(u => linkage(u * 2 * P).mid)]],
      pose: t => { const {O, D, B, C} = linkage(t * 1.8); return [[[O, B], 1], [[B, C], 1], [[C, D], 1]]; },
      dots: t => { const {O, D, B, C, mid} = linkage(t * 1.8); return [O, D, B, C, mid]; },
-     text: () => [['crank',130,320], ['rocker',395,320], ['coupler path',250,45]]},
-    {name: 'Physics · projectile motion',
-     still: [[[[40,300],[560,300]]], [[[60,300],[60,60]]], [path(u => [60 + 460 * u, 300 - 760 * u * (1 - u)]), 1],
-       [head([60,300], [107,223]), 1], [arc(60, 300, 40, -1.03, 0)]],
-     dots: t => [(u => [60 + 460 * u, 300 - 760 * u * (1 - u)])(t * .45 % 1)],
-     text: () => [['θ',106,285], ['v₀',74,226], ['maximum height',232,95], ['range',270,325]]},
-    {name: 'Mathematics · the sine wave',
-     still: [[arc(130, 180, 80)], [[[250,180],[575,180]]], [[[250,80],[250,280]]], [path(u => [250 + 320 * u, 180 - 80 * Math.sin(4 * P * u)]), 1]],
-     dots: t => { const q = t * 2.2; return [[130 + 80 * Math.cos(q), 180 - 80 * Math.sin(q)], [250 + 320 * (q % (4 * P)) / (4 * P), 180 - 80 * Math.sin(q)]]; },
-     links: t => { const q = t * 2.2, a = [130 + 80 * Math.cos(q), 180 - 80 * Math.sin(q)]; return [[[130,180], a], [a, [250 + 320 * (q % (4 * P)) / (4 * P), a[1]]]]; },
-     text: () => [['unit circle',95,292], ['y = sin x',390,75]]},
-    {name: 'Engineering · electric circuit',
-     still: [[[[100,90],[285,90]]], [[[285,60],[285,120]], 1], [[[305,75],[305,105]], 1], [[[305,90],[500,90],[500,150]]],
-       [[[500,150],[518,160],[482,176],[518,192],[482,208],[518,222],[500,232]], 1], [[[500,232],[500,290],[100,290],[100,90]]]],
-     dots: t => path(i => loop(i + t * .12), 16).slice(1),
-     text: () => [['battery',268,45], ['resistor',528,196], ['current flow',255,275]]},
-    {name: 'Chemistry · water molecule',
-     still: [[arc(300, 140, 52), 1], [arc(200, 250, 32)], [arc(400, 250, 32)], [[[265,178],[222,226]]], [[[335,178],[378,226]]], [arc(300, 140, 85, P / 4, 3 * P / 4)]],
-     dots: t => { const u = (Math.sin(t * 3) + 1) / 2; return [[265 - 43 * u, 178 + 48 * u], [335 + 43 * u, 178 + 48 * u]]; },
-     text: () => [['O',292,147], ['H',193,257], ['H',393,257], ['104°',282,248]]}];
+     text: () => [['crank',130,320], ['rocker',395,320], ['coupler path',250,45]]}];
   const calm = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-  const first = Math.floor(Math.random() * 5);        // a different mechanism greets you each visit
-  let start = null;
+  let index = 0, shown = 0, last = null, turn = 0, tilt = 0, held = null;
+  cv.addEventListener('pointerdown', e => { if (!scenes[index].space) return; held = [e.clientX, e.clientY]; cv.setPointerCapture(e.pointerId); });
+  cv.addEventListener('pointermove', e => { if (!held) return; turn += (e.clientX - held[0]) * .01;
+    tilt = Math.max(-.6, Math.min(.8, tilt + (e.clientY - held[1]) * .006)); held = [e.clientX, e.clientY]; });
+  for (const type of ['pointerup', 'pointercancel']) cv.addEventListener(type, () => held = null);
+  function camera(yaw, pitch) {         // returns world point -> [screen x, screen y]
+    const cy = Math.cos(yaw), sy = Math.sin(yaw), cp = Math.cos(pitch), sp = Math.sin(pitch);
+    return ([x, y, z]) => { const x1 = x * cy + z * sy, z1 = z * cy - x * sy, y2 = y * cp + z1 * sp, f = 750 / (750 + z1 * cp - y * sp);
+      return [300 + x1 * f, 175 - y2 * f]; };
+  }
+  function view(scene, t) {             // what to stroke, dot and write this instant, flat or solid
+    if (!scene.space) return {grid: [], lines: [...scene.still, ...(scene.pose?.(t) || [])], dots: scene.dots?.(t) || [], links: scene.links?.(t) || [], text: scene.text(t)};
+    const see = camera(.55 + .35 * Math.sin(t * .7) + turn, .36 + tilt), s = scene.space(t);
+    const balls = (s.balls || []).map(([c, r, accent]) => [arc(...see(c), r), accent]);
+    return {grid: scene.floor === undefined ? [] : floor(scene.floor).map(l => l.map(see)),
+      lines: [...s.lines.map(([p, accent, width]) => [p.map(see), accent, width]), ...balls],
+      dots: s.dots.map(see), links: [], text: s.text.map(([words, p]) => [words, ...see(p)])};
+  }
   function frame(now) {
     if (!cv.isConnected) return;                        // stop once the chat starts
     requestAnimationFrame(frame);
     const w = cv.clientWidth, h = cv.clientHeight, d = window.devicePixelRatio || 1;
     if (cv.width !== Math.round(w * d) || cv.height !== Math.round(h * d)) { cv.width = Math.round(w * d); cv.height = Math.round(h * d); }
-    start ??= now;
-    const t = (now - start) / 1000, scene = scenes[(first + (calm ? 0 : Math.floor(t / HOLD))) % scenes.length], s = calm ? 4 : t % HOLD;
+    shown += last === null ? 0 : Math.min((now - last) / 1000, .1); last = now;
+    if (held) shown = Math.min(shown, HOLD - 1);        // stay on a model while it is being turned
+    if (!calm && shown >= HOLD) { index = (index + 1) % scenes.length; shown = 0; turn = tilt = 0; }
+    const scene = scenes[index], s = calm ? 4 : shown, done = Math.min(1, s / DRAW), run = Math.max(0, s - DRAW);
     const css = getComputedStyle(document.documentElement), ink = css.getPropertyValue('--ink').trim(), hot = css.getPropertyValue('--accent').trim();
-    const k = Math.min(w / 610, h / 450, 1.5), done = Math.min(1, s / DRAW), run = Math.max(0, s - DRAW);
+    const k = Math.min(w / 610, h / 450, 1.5), v = view(scene, run);
     g.setTransform(d, 0, 0, d, 0, 0); g.clearRect(0, 0, w, h);
     g.translate((w - 600 * k) / 2, (h - 360 * k) / 2); g.scale(k, k);
     g.fillStyle = ink; g.textAlign = 'center'; g.globalAlpha = 1;
     g.font = '600 24px system-ui'; g.fillText('Ask a question and watch it come to life', 300, -22);
     g.font = '15px system-ui'; g.globalAlpha = .65;
-    g.fillText(document.body.classList.contains('busy') ? 'Preparing your simulation…' : (done < 1 ? 'Drawing  ' : 'Simulating  ') + scene.name, 300, 385);
+    const kind = scene.space ? '3D, drag to turn · ' : '2D · ';
+    g.fillText(document.body.classList.contains('busy') ? 'Preparing your simulation…' : kind + scene.name, 300, 385);
     const fade = calm ? 1 : Math.min(1, (HOLD - s) / .6);
-    const lines = [...scene.still, ...(scene.pose?.(run) || [])];
-    let left = done * lines.reduce((n, l) => n + length(l[0]), 0), tip;
     g.lineCap = g.lineJoin = 'round';
-    for (const [p, accent] of lines) {
+    const trace = p => { g.beginPath(); g.moveTo(...p[0]); p.slice(1).forEach(q => g.lineTo(...q)); g.stroke(); };
+    g.strokeStyle = ink; g.lineWidth = 1; g.globalAlpha = fade * .13; v.grid.forEach(trace);
+    let left = done * v.lines.reduce((n, l) => n + length(l[0]), 0), tip;
+    for (const [p, accent, width] of v.lines) {
       if (left <= 0) break;
       g.beginPath(); g.moveTo(...p[0]);
       for (let i = 1; i < p.length && left > 0; i++) {
         const a = p[i - 1], b = p[i], n = Math.hypot(b[0] - a[0], b[1] - a[1]), f = n ? Math.min(1, left / n) : 1;
         tip = [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f]; g.lineTo(...tip); left -= n;
       }
-      g.globalAlpha = fade * (accent ? 1 : .6); g.strokeStyle = accent ? hot : ink; g.lineWidth = accent ? 3.5 : 2; g.stroke();
+      g.globalAlpha = fade * (accent ? 1 : .55); g.strokeStyle = accent ? hot : ink; g.lineWidth = width || (accent ? 3.5 : 2); g.stroke();
     }
     const dot = (p, r) => { g.beginPath(); g.arc(p[0], p[1], r, 0, 2 * P); g.fillStyle = hot; g.fill(); };
     g.globalAlpha = fade;
     if (done < 1) return tip && dot(tip, 5);
-    g.setLineDash([5, 5]); g.strokeStyle = hot; g.lineWidth = 1.5;
-    for (const [a, b] of scene.links?.(run) || []) { g.beginPath(); g.moveTo(...a); g.lineTo(...b); g.stroke(); }
-    g.setLineDash([]); (scene.dots?.(run) || []).forEach(p => dot(p, 6));
+    g.setLineDash([5, 5]); g.strokeStyle = hot; g.lineWidth = 1.5; v.links.forEach(trace);
+    g.setLineDash([]); v.dots.forEach(p => dot(p, 6));
     g.globalAlpha = fade * Math.min(1, run / .5); g.fillStyle = ink; g.textAlign = 'left'; g.font = '17px system-ui';
-    for (const [words, x, y] of scene.text(run)) g.fillText(words, x, y);
+    for (const [words, x, y] of v.text) g.fillText(words, x, y);
   }
   requestAnimationFrame(frame);
 })();

@@ -1,13 +1,14 @@
 # Chat tutor. AG-UI streams the run, A2UI draws panels. Run: uvicorn app:app --port 8000
 import asyncio, json, os, re, traceback, uuid
+import httpx
 from dotenv import load_dotenv
 from ag_ui.core import (CustomEvent, RunAgentInput, RunErrorEvent, RunFinishedEvent, RunStartedEvent,
                         TextMessageContentEvent, TextMessageEndEvent, TextMessageStartEvent)
 from ag_ui.encoder import EventEncoder
 from deepagents import create_deep_agent
 from e2b import Sandbox
-from fastapi import FastAPI
-from fastapi.responses import FileResponse, StreamingResponse
+from fastapi import FastAPI, Request
+from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from langchain_openai import ChatOpenAI
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.config import get_stream_writer
@@ -261,6 +262,33 @@ async def check(shot: Shot):
     except Exception:
         traceback.print_exc()
         return {"problems": ""}
+
+SPEECH = "whisper-large-v3-turbo"  # on Groq; "whisper-large-v3" is slower and more accurate
+
+@app.post("/transcribe")
+async def transcribe(request: Request):
+    """The student's recording, turned into text by Whisper on Groq."""
+    key = os.getenv("GROQ_API_KEY")
+    if not key:
+        return JSONResponse({"error": "Voice is not set up: add GROQ_API_KEY"}, 503)
+    sound = await request.body()
+    if not sound or len(sound) > 4_000_000:
+        return JSONResponse({"error": "That recording is empty or too long"}, 400)
+    kind = request.headers.get("content-type", "audio/webm").split(";")[0]
+    name = "speech." + {"audio/mp4": "mp4", "audio/ogg": "ogg", "audio/wav": "wav"}.get(kind, "webm")
+    try:
+        async with httpx.AsyncClient(timeout=60) as client:
+            reply = await client.post("https://api.groq.com/openai/v1/audio/transcriptions",
+                headers={"Authorization": f"Bearer {key}"}, files={"file": (name, sound, kind)},
+                data={"model": SPEECH, "language": "en", "temperature": "0",
+                      "prompt": "A student asks a tutor about physics, maths, chemistry or engineering."})
+        reply.raise_for_status()
+        return {"text": reply.json()["text"].strip()}
+    except Exception as error:
+        traceback.print_exc()
+        code = getattr(getattr(error, "response", None), "status_code", None)
+        why = {401: "Groq rejected the API key", 429: "Groq's limit is reached, try again shortly"}
+        return JSONResponse({"error": why.get(code, "Speech could not be turned into text")}, 502)
 
 @app.post("/agui")
 async def agui(run: RunAgentInput):
