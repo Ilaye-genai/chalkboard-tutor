@@ -29,6 +29,7 @@ def model(thinking):
 
 # The illustrator that draws the simulations: Gemini on OpenRouter
 ILLUSTRATOR = "google/gemini-4-neon"
+MAX_TOKENS = 20000  # most one drawing reply may use, thinking included (about $0.15 on flex)
 GEMINI_OPTIONS = {"provider": {"only": ["google-ai-studio/flex"], "allow_fallbacks": False},
                   "reasoning": {"enabled": True}}
 
@@ -126,9 +127,12 @@ async def draw(messages):
     for attempt in range(3):
         try:
             response = await client.chat.completions.create(
-                model=ILLUSTRATOR, messages=messages, extra_body=GEMINI_OPTIONS)
+                model=ILLUSTRATOR, messages=messages, max_tokens=MAX_TOKENS, extra_body=GEMINI_OPTIONS)
             if not response.choices:  # OpenRouter can report a provider error this way
                 problem = str((response.model_extra or {}).get("error", problem))
+            elif response.choices[0].finish_reason == "length":
+                problem = "The drawing hit the MAX_TOKENS limit before it was finished"
+                break  # asking again would cost the same and be cut off again
             elif response.choices[0].message.content:
                 reply = response.choices[0].message
                 kept = {"role": "assistant", "content": reply.content}
@@ -139,6 +143,9 @@ async def draw(messages):
         except Exception as error:
             traceback.print_exc()
             problem = f"{type(error).__name__}: {error}"
+            if getattr(error, "status_code", None) == 402:  # not enough credit: retrying won't help
+                problem = "Not enough OpenRouter credit. Add credit or lower MAX_TOKENS in app.py"
+                break
         if attempt < 2:
             await asyncio.sleep(5 * (attempt + 1))
     raise RuntimeError(problem)
