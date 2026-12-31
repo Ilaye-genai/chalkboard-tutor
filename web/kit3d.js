@@ -74,7 +74,9 @@ function Stage() {
   const controls = new THREE.OrbitControls(camera, canvas);
   const sun = new THREE.DirectionalLight(0xffffff, 0.8); sun.position.set(5, 10, 7);
   scene.add(sun, new THREE.AmbientLight(0xffffff, 0.6));
-  let run = true, speed = 1, tick = () => {}, last = null, t = 0, fitted = false;
+  let run = true, speed = 1, tick = () => {}, last = null, t = 0, fitted = false, told = false;
+  const helpers = [];
+  const safely = (fn, ...args) => { try { fn(...args); } catch (e) { if (!told) { told = true; setTimeout(() => { throw e; }); } } };
 
   const {button, slider, value, restore, zoomer} = Panels();
   const dolly = f => camera.position.sub(controls.target).multiplyScalar(f).add(controls.target);
@@ -83,9 +85,9 @@ function Stage() {
   // ---- fill the frame: measure everything that moves, then place the camera
   function fit() {
     const all = new THREE.Box3(), one = new THREE.Box3();
-    for (const s of [0, 1, 2, 3, 4, 6, 8]) { tick(s, 0); scene.updateMatrixWorld(true);
+    for (const s of [0, 1, 2, 3, 4, 6, 8]) { safely(tick, s, 0); scene.updateMatrixWorld(true);
       scene.traverseVisible(o => { if (o.isMesh || o.isLine || o.isPoints) all.union(one.setFromObject(o)); }); }
-    tick(t, 0);
+    safely(tick, t, 0);
     if (all.isEmpty()) return;
     const mid = all.getCenter(new THREE.Vector3()), dir = camera.position.clone().sub(controls.target).normalize();
     let far = all.getSize(new THREE.Vector3()).length() * 2 || 10;
@@ -98,7 +100,7 @@ function Stage() {
     }
     put(); controls.target.copy(mid); camera.near = far / 100; camera.far = far * 20; camera.updateProjectionMatrix();
   }
-  button('Pause', b => { run = !run; b.textContent = run ? 'Pause' : 'Play'; });
+  button('Pause', b => { run = !run; b.textContent = run ? 'Pause' : 'Play'; if (run) dispatchEvent(new Event('kit-play')); });
   const view = (x, y, z) => () => { camera.position.set(x, y, z).add(controls.target); fit(); };
   button('Front', view(0, 0, 1)); button('Side', view(1, 0, 0)); button('Top', view(0, 1, 0.001)); button('3D', view(6, 4, 9));
   button('Reset', () => { t = 0; restore(); fit(); });
@@ -132,11 +134,11 @@ function Stage() {
     if (w && h && (size.x !== w || size.y !== h)) { renderer.setSize(w, h); camera.aspect = w / h; camera.updateProjectionMatrix(); fitted = false; }
     if (!fitted && w && h) { fitted = true;
       scene.traverse(o => { if (o.type === 'GridHelper' || /^(ground|floor|grid)/i.test(o.name)) o.visible = false; }); fit(); }
-    if (run) { t += dt; tick(t, dt); }
+    if (run) { t += dt; safely(tick, t, dt); helpers.forEach(h => safely(h, dt)); }
     controls.update(); renderer.render(scene, camera); requestAnimationFrame(frame);
   }
   requestAnimationFrame(frame);
-  return {scene, camera, controls, label, angle, slider, value, button, animate: fn => tick = fn};
+  return {scene, camera, controls, label, angle, slider, value, button, animate: fn => tick = fn, every: fn => helpers.push(fn)};
 }
 
 function Flat() {   // 2D drawing in world units with y pointing UP; same controls and labels as 3D
@@ -450,20 +452,20 @@ function Motion(S, {length = 10, from = 0} = {}) {   // the metres of travel tha
     const go = S.button('Stop here', () => { playing = !playing; if (clock >= duration()) clock = 0;
       go.textContent = playing ? 'Stop here' : 'Continue'; });
     addEventListener('kit-reset', () => { clock = 0; playing = true; go.textContent = 'Stop here'; show(); });
+    addEventListener('kit-play', () => { if (!playing) { if (clock >= duration()) clock = 0; playing = true; go.textContent = 'Stop here'; } });
+    function play(dt) {                             // called by the stage on every frame
+      if (!playing) return;
+      if (clock >= duration()) { rest += dt; if (rest > 1.5) { clock = 0; rest = 0; } return show(); }
+      const next = Math.min(clock + dt, duration()), stop = events().find(e => e.pause && e.t > clock && e.t <= next);
+      clock = stop ? stop.t : next;
+      if (stop) { playing = false; go.textContent = 'Continue'; }
+      show();
+    }
+    S.every(play); setTimeout(show);
     return {
       restart() { clock = 0; playing = true; rest = 0; go.textContent = 'Stop here'; show(); },
-      update(t, dt) {
-        if (!dt) {                                  // the stage is measuring the picture
-          if ([0, 1, 2, 3, 4, 6, 8].includes(t)) draw(t / 8 * duration()); else show();
-          return;
-        }
-        if (!playing) return;
-        if (clock >= duration()) { rest += dt; if (rest > 1.5) { clock = 0; rest = 0; } return show(); }
-        const next = Math.min(clock + dt, duration()), stop = events().find(e => e.pause && e.t > clock && e.t <= next);
-        clock = stop ? stop.t : next;
-        if (stop) { playing = false; go.textContent = 'Continue'; }
-        show();
-      }};
+      update() {}      // kept so that older drawings still work
+    };
   }
   return {ground, dimension, marker, trail, ball, block, bicycle, line, slope, collide, timeline, X, k};
 }

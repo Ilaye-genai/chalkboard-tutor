@@ -786,18 +786,19 @@ look(); status('Ready');
       measure(bx, x, c);
     }
 
-    const calm = matchMedia('(prefers-reduced-motion: reduce)').matches, LOOP = t1 + t2 + 3.5, SHOW = 2 * LOOP, REST = 18;
+    const calm = matchMedia('(prefers-reduced-motion: reduce)').matches, SHOW = t1 + t2 + 3.5;   // plays once
     let last = null, clock = 0;
     function frame(now) {
       if (!view.isConnected) { renderer.dispose(); renderer.forceContextLoss(); return; }   // the lesson has started
       clock += last === null ? 0 : Math.min((now - last) / 1000, .05); last = now;
-      const turn = clock % (SHOW + REST), on = calm || turn < SHOW;
+      const on = calm || clock < SHOW;
       wrap.style.opacity = on ? 1 : 0; wrap.style.pointerEvents = on ? 'auto' : 'none'; intro.style.opacity = on ? 0 : 1;
       intro.style.transition = 'opacity .8s';
       const w = wrap.clientWidth, h = wrap.clientHeight;
       if (w && h && (view.width !== Math.floor(w * renderer.getPixelRatio()) || view.height !== Math.floor(h * renderer.getPixelRatio()))) {
         renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); }
-      if (on) draw(calm ? t1 : turn % LOOP);
+      if (on) draw(calm ? t1 : clock);
+      if (clock > SHOW + 1 && !calm) { wrap.remove(); renderer.dispose(); renderer.forceContextLoss(); return; }
       requestAnimationFrame(frame);
     }
     requestAnimationFrame(frame);
