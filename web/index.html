@@ -184,7 +184,8 @@ async function check(card) {           // the tutor looks at its own drawing onc
 
 // ---- words
 function maths(el) {
-  try { renderMathInElement(el, {throwOnError: false, delimiters:[{left:'$$',right:'$$',display:true},{left:'\\[',right:'\\]',display:true},
+  // a raised dot inside \text{} would print as red \cdotp, so swap it for one that works
+  try { renderMathInElement(el, {throwOnError: false, preProcess: m => m.replace(/\u00b7/g, '\u22c5'), delimiters:[{left:'$$',right:'$$',display:true},{left:'\\[',right:'\\]',display:true},
     {left:'\\(',right:'\\)',display:false},{left:'$',right:'$',display:false}]}); } catch (e) { console.warn(e); }
 }
 function tidy(text, done) {           // no headings or big gaps, no half-typed formulas

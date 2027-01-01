@@ -21,26 +21,40 @@ function Panels() {
     .kui button{all:unset;cursor:pointer!important;padding:2px 9px!important;border:1px solid var(--accent)!important;border-radius:6px!important}
     .kui input{width:130px!important;accent-color:var(--accent)} .kui label{display:flex!important;justify-content:space-between;align-items:center;gap:10px}
     .kui:empty{display:none!important}
+    .kui button.kui-round{display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;padding:0!important;border-radius:50%!important}
+    #kui-toggle{bottom:4px;left:50%;transform:translateX(-50%);padding:0;background:none!important}
+    #kui-toggle button{padding:4px 14px!important;border-radius:99px!important;background:color-mix(in srgb,var(--bg) 80%,var(--accent))!important;white-space:nowrap}
+    .kui-shut #kui-sliders,.kui-shut #kui-values{display:none!important}
     #kui-bar{flex-wrap:wrap;max-width:calc(100% - 22px)}
     #kui-zoom{gap:4px;padding:4px;top:4px;right:8px}
     #kui-zoom button{width:30px;height:30px;padding:0!important;text-align:center;font-size:17px!important;border-color:color-mix(in srgb,var(--accent) 45%,transparent)!important}
     @media(max-width:600px){             /* phone: drawing on top, numbers and sliders underneath it */
-      #kui-sliders{left:4px!important;right:4px;bottom:4px!important;gap:1px;padding:5px 8px}
+      #kui-sliders{left:4px!important;right:4px;bottom:38px!important;gap:1px;padding:5px 8px}
       #kui-sliders input{height:18px}
       #kui-zoom{flex-direction:column;right:4px!important;top:calc(var(--bar) + 4px)!important}
-      #kui-values{top:auto!important;left:4px;right:4px!important;bottom:var(--sliders)!important;max-width:none!important;flex-direction:row!important;flex-wrap:wrap;column-gap:14px}
+      #kui-values{top:auto!important;left:4px;right:4px!important;bottom:var(--sliders)!important;max-width:none!important;flex-direction:row!important;flex-wrap:wrap;column-gap:14px;max-height:26vh;overflow:auto}
       body>svg,#stage{top:var(--bar)!important;height:calc(100% - var(--bar) - var(--dock))!important}}`;
   document.head.append(css);
   const panel = (id, place) => { const p = document.createElement('div'); p.id = id; p.className = 'kui'; p.style.cssText = place; document.body.append(p); return p; };
-  const bar = panel('kui-bar', 'top:4px;left:4px'), sliders = panel('kui-sliders', 'bottom:8px;left:8px;flex-direction:column'),
+  const bar = panel('kui-bar', 'top:4px;left:4px'), sliders = panel('kui-sliders', 'bottom:40px;left:8px;flex-direction:column'),
     values = panel('kui-values', 'top:52px;right:8px;flex-direction:column;max-width:34%');
   const measure = () => { const s = sliders.offsetHeight, v = values.offsetHeight, root = document.documentElement.style;
-    root.setProperty('--sliders', s + 10 + 'px'); root.setProperty('--dock', s + v + 16 + 'px');
+    root.setProperty('--sliders', s + 42 + 'px'); root.setProperty('--dock', s + v + 48 + 'px');
     root.setProperty('--bar', bar.offsetHeight + 8 + 'px'); };
   const watch = new ResizeObserver(() => requestAnimationFrame(measure)); watch.observe(bar); watch.observe(sliders); watch.observe(values);
+  const fold = panel('kui-toggle', ''), flip = document.createElement('button'); fold.append(flip);
+  const shut = yes => { document.documentElement.classList.toggle('kui-shut', yes);
+    flip.textContent = yes ? '\u25B2 Show controls and results' : '\u25BC Hide controls and results';
+    flip.setAttribute('aria-expanded', !yes); requestAnimationFrame(measure); };
+  flip.onclick = () => shut(!document.documentElement.classList.contains('kui-shut'));
+  shut(innerWidth <= 600);                       // on a phone the drawing comes first
   const idOf = name => name.toLowerCase().replace(/\W+/g, '-'), defaults = [];
   function button(name, fn) {
-    const b = document.createElement('button'); b.id = idOf(name); b.textContent = name; b.onclick = () => fn(b); bar.append(b); return b;
+    const b = document.createElement('button'); b.id = idOf(name); b.textContent = name;
+    if (name === 'Reset') { b.title = 'Back to the starting values'; b.setAttribute('aria-label', b.title);
+      b.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" style="display:block"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg><span style="display:none">Reset</span>';
+      b.className = 'kui-round'; }
+    b.onclick = () => fn(b); bar.append(b); return b;
   }
   function slider(name, min, max, start, fn = () => {}, step = (max - min) / 100, resets = true) {
     const row = document.createElement('label'), input = document.createElement('input'), shown = document.createElement('span');
@@ -75,7 +89,17 @@ function Stage() {
   const sun = new THREE.DirectionalLight(0xffffff, 0.8); sun.position.set(5, 10, 7);
   scene.add(sun, new THREE.AmbientLight(0xffffff, 0.6));
   let run = true, speed = 1, tick = () => {}, last = null, t = 0, fitted = false, told = false;
-  const helpers = [];
+  const helpers = [], samplers = [], movers = [];
+  let wanted = 0;
+  function keepUp(dt) {                  // stay close to the moving things; the user's turn and zoom are kept
+    const all = new THREE.Box3(), one = new THREE.Box3();
+    movers.forEach(m => all.union(one.setFromObject(m)));
+    const mid = all.getCenter(new THREE.Vector3()), far = Math.max(7, all.getSize(new THREE.Vector3()).length() * 1.5) / Math.min(1, camera.aspect);
+    const off = camera.position.clone().sub(controls.target), ease = wanted ? Math.min(1, dt * 4) : 1, next = wanted + (far - wanted) * ease;
+    wanted ? off.multiplyScalar(next / wanted) : off.setLength(next); wanted = next;
+    controls.target.lerp(mid, ease); camera.position.copy(controls.target).add(off);
+    camera.near = .1; camera.far = 1000; camera.updateProjectionMatrix();
+  }
   const safely = (fn, ...args) => { try { fn(...args); } catch (e) { if (!told) { told = true; setTimeout(() => { throw e; }); } } };
 
   const {button, slider, value, restore, zoomer} = Panels();
@@ -85,9 +109,9 @@ function Stage() {
   // ---- fill the frame: measure everything that moves, then place the camera
   function fit() {
     const all = new THREE.Box3(), one = new THREE.Box3();
-    for (const s of [0, 1, 2, 3, 4, 6, 8]) { safely(tick, s, 0); scene.updateMatrixWorld(true);
-      scene.traverseVisible(o => { if (o.isMesh || o.isLine || o.isPoints) all.union(one.setFromObject(o)); }); }
-    safely(tick, t, 0);
+    for (const s of [0, 1, 2, 3, 4, 6, 8]) { safely(tick, s, 0); samplers.forEach(f => safely(f, s / 8)); scene.updateMatrixWorld(true);
+      scene.traverseVisible(o => { if (o.userData.backdrop) return; if (o.isMesh || o.isLine || o.isPoints) all.union(one.setFromObject(o)); }); }
+    safely(tick, t, 0); samplers.forEach(f => safely(f, null));
     if (all.isEmpty()) return;
     const mid = all.getCenter(new THREE.Vector3()), dir = camera.position.clone().sub(controls.target).normalize();
     let far = all.getSize(new THREE.Vector3()).length() * 2 || 10;
@@ -95,10 +119,11 @@ function Stage() {
     for (let i = 0; i < 6; i++) {
       put(); let most = 0;
       for (const x of [all.min.x, all.max.x]) for (const y of [all.min.y, all.max.y]) for (const z of [all.min.z, all.max.z]) {
-        const p = new THREE.Vector3(x, y, z).project(camera); most = Math.max(most, Math.abs(p.x) / .58, Math.abs(p.y) / .72); }
+        const p = new THREE.Vector3(x, y, z).project(camera); const floor = scene.children.some(o => o.userData.backdrop);   // a floor scene can fill more of the frame
+        most = Math.max(most, Math.abs(p.x) / (floor ? .86 : .58), Math.abs(p.y) / (floor ? .7 : .72)); }
       far *= most;
     }
-    put(); controls.target.copy(mid); camera.near = far / 100; camera.far = far * 20; camera.updateProjectionMatrix();
+    wanted = 0; put(); controls.target.copy(mid); camera.near = far / 100; camera.far = far * 20; camera.updateProjectionMatrix();
   }
   button('Pause', b => { run = !run; b.textContent = run ? 'Pause' : 'Play'; if (run) dispatchEvent(new Event('kit-play')); });
   const view = (x, y, z) => () => { camera.position.set(x, y, z).add(controls.target); fit(); };
@@ -135,10 +160,11 @@ function Stage() {
     if (!fitted && w && h) { fitted = true;
       scene.traverse(o => { if (o.type === 'GridHelper' || /^(ground|floor|grid)/i.test(o.name)) o.visible = false; }); fit(); }
     if (run) { t += dt; safely(tick, t, dt); helpers.forEach(h => safely(h, dt)); }
+    if (movers.length) keepUp(dt || .016);
     controls.update(); renderer.render(scene, camera); requestAnimationFrame(frame);
   }
   requestAnimationFrame(frame);
-  return {scene, camera, controls, label, angle, slider, value, button, animate: fn => tick = fn, every: fn => helpers.push(fn)};
+  return {scene, camera, controls, label, angle, slider, value, button, animate: fn => tick = fn, every: fn => helpers.push(fn), sample: fn => samplers.push(fn), follow: m => movers.push(m)};
 }
 
 function Flat() {   // 2D drawing in world units with y pointing UP; same controls and labels as 3D
@@ -344,11 +370,22 @@ function Motion(S, {length = 10, from = 0} = {}) {   // the metres of travel tha
   const box = (w, h, d, color, x, y, z, parent) => { const m = mesh(new THREE.BoxGeometry(w, h, d), color, parent); m.position.set(x, y, z); return m; };
 
   // ---------- the world. (Meshes must not be named ground, floor or grid: the stage hides those.)
-  function ground({every = length / 5, width = 4} = {}) {
-    box(12.8, .1, width, 0x0f1c36, 0, -.06, 0);
+  function ground({every = length / 2} = {}) {     // a floor reaching far past the action, with a metre grid
+    const far = 60, back = o => { o.userData.backdrop = true; S.scene.add(o); return o; };  // the camera ignores it
+    const cell = [.1, .2, .5, 1, 2, 5, 10, 20, 50, 100, 200, 500].find(c => c * k >= .8) || 1000, step = cell * k;
+    // one square of the grid, painted once and repeated across the floor
+    const tile = document.createElement('canvas'), g = tile.getContext('2d'); tile.width = tile.height = 128;
+    g.fillStyle = '#0a142b'; g.fillRect(0, 0, 128, 128); g.strokeStyle = '#3a62ab'; g.lineWidth = 5; g.strokeRect(0, 0, 128, 128);
+    const map = new THREE.CanvasTexture(tile); map.wrapS = map.wrapT = THREE.RepeatWrapping;
+    map.repeat.set(2 * far / step, 2 * far / step); map.anisotropy = 8;
+    map.offset.set((-far - X(from)) / step, 0); map.offset.x -= Math.floor(map.offset.x);   // lines fall on whole metres
+    map.offset.y = (-far / step) - Math.floor(-far / step);
+    const floor = back(new THREE.Mesh(new THREE.PlaneGeometry(2 * far, 2 * far), new THREE.MeshBasicMaterial({map})));
+    floor.rotation.x = -Math.PI / 2; floor.position.y = -.03;
     for (let m = from; m <= from + length + 1e-9; m += every) {
-      box(.04, .02, width, 0x4c8dff, X(m), 0, 0); S.label(+m.toFixed(2) + ' m', X(m), -.45, width / 2);
+      box(.05, .02, 4, 0x4c8dff, X(m), 0, 0); S.label(+m.toFixed(2) + ' m', X(m), .05, 2.3);
     }
+    S.label('1 square = ' + cell + ' m', X(from + length / 2), .05, 3.6);
   }
   function marker(name, m) {
     const post = box(.08, 1.4, .08, 0x9cc2ff, X(m), .7, -1.2); S.label(name, X(m), 1.7, -1.2);
@@ -377,13 +414,13 @@ function Motion(S, {length = 10, from = 0} = {}) {   // the metres of travel tha
   // ---------- objects. set(x, z) takes metres
   function ball({radius = .5, color = 0x8ab6ff} = {}) {
     const m = mesh(new THREE.SphereGeometry(1, 32, 20), color);
-    const o = {mesh: m, set: (x, z = 0) => { m.position.set(X(x), m.scale.y, z * k); },
+    S.follow(m); const o = {mesh: m, set: (x, z = 0) => { m.position.set(X(x), m.scale.y, z * k); },
       size: r => { m.scale.setScalar(Math.max(r * k, .15)); }};
     o.size(radius); o.set(from); return o;
   }
   function block({color = 0x1f468c, size = 1} = {}) {
     const m = box(size * 1.4, size, size, color, 0, size / 2, 0);
-    return {mesh: m, set: (x, z = 0) => m.position.set(X(x), size / 2, z * k)};
+    S.follow(m); return {mesh: m, set: (x, z = 0) => m.position.set(X(x), size / 2, z * k)};
   }
   function bicycle({color = 0x4c8dff} = {}) {   // enlarged so it can be seen; wheel size follows radius
     const g = new THREE.Group(), frame = new THREE.Group(); S.scene.add(g); g.add(frame);
@@ -401,6 +438,7 @@ function Motion(S, {length = 10, from = 0} = {}) {   // the metres of travel tha
     [[R, P], [R, Q], [P, Q], [P, H], [Q, H], [H, F]].forEach(([a, b]) => bar(a, b));
     bar(H, [.65, 1.35]); bar(Q, [-.52, 1.15]); box(.4, .09, .2, 0x222a3a, -.52, 1.18, 0, frame);
     let r = 1;
+    S.follow(g);
     return {mesh: g,
       radiusLine() { const x = from + length / 2 + (g.position.x + Math.max(1.2, r * 1.15)) / k; return [[x, 0, 1], [x, r, 1]]; },   // front wheel, for dimension()
       size(radius) { r = radius * 2.5; wheels.forEach((w, i) => { w.scale.setScalar(r); w.position.set((i ? 1 : -1) * Math.max(1.2, r * 1.15), r, 0); });
@@ -461,7 +499,7 @@ function Motion(S, {length = 10, from = 0} = {}) {   // the metres of travel tha
       if (stop) { playing = false; go.textContent = 'Continue'; }
       show();
     }
-    S.every(play); setTimeout(show);
+    S.every(play); S.sample(f => draw(f === null ? clock : f * duration())); setTimeout(show);
     return {
       restart() { clock = 0; playing = true; rest = 0; go.textContent = 'Stop here'; show(); },
       update() {}      // kept so that older drawings still work

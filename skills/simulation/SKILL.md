@@ -19,7 +19,7 @@ Both are already loaded: add NO script src. Both add pause, reset and speed.
 * 2D motion and graphs ALWAYS have `S.axes(...)` with units. Circuits, optics diagrams and plane shapes do not need axes.
 * Every length the question asks about or the lesson names (range, height, distance, radius, focal length, extension, wavelength) gets `S.dimension`, with its name and value written on it, so a student who does not know the word can see what it means. A pointer label is not enough. The number of dimensions does not count towards the 8 labels.
 * Use dashed guides for other reference lines (normal line, level of the peak).
-* No grid or background. Add ground only when something travels along it, with M.ground (below). Never set a page background or your own colours.
+* No grid or background. Add ground only when something travels along it, with M.ground (below): it reaches past the whole scene and labels its own scale. Never for anything that does not move on a surface. Never set a page background or your own colours.
 
 ## Controls
 Never make your own panels, buttons, inputs or CSS for them.
